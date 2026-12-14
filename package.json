@@ -6,6 +6,8 @@
     "#/*": "./src/*"
   },
   "scripts": {
+    "build:planner": "node scripts/build-planner.mjs",
+    "pretest": "node scripts/build-planner.mjs --check",
     "dev": "vite dev --port 3000",
     "build": "vite build",
     "preview": "vite preview",
@@ -65,6 +67,7 @@
     "@vitejs/plugin-react": "^5.0.4",
     "jsdom": "^27.0.0",
     "prettier": "^3.5.3",
+    "promptopskit": "0.13.0",
     "remark-gfm": "^4.0.1",
     "typescript": "^5.7.2",
     "vite": "^7.1.7",

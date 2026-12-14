@@ -21,6 +21,7 @@ export type Plan = {
 }
 export type Turn = {
   ai: boolean
+  textOnly?: boolean
   field?: string
   followUp?: string
   question: string
@@ -35,7 +36,8 @@ export function plannerContext(
   prompt: string,
   message: string,
 ): string
-export function aiTurn(text: string, context: string): Turn
+export class PlannerReplyError extends Error {}
+export function aiTurn(text: string, context: string, finish?: string): Turn
 export function answerPlan(plan: Plan, field: string, answer: string): Plan
 export function nextField(plan: Plan): string | undefined
 export function question(plan: Plan, field?: string): string

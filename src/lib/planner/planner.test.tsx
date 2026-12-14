@@ -74,6 +74,19 @@ test.each(starters)('starts $id with one click in guided mode', (item) => {
     screen.getByText(item.prompt, { selector: '.planner-user' }),
   ).toBeTruthy()
   expect(screen.getByRole('button', { name: item.measure })).toBeTruthy()
+  expect(screen.getByText('New reply')).toBeTruthy()
+  expect(
+    screen
+      .getByRole<HTMLTextAreaElement>('textbox')
+      .labels[0].closest('.planner-coach'),
+  ).toBeTruthy()
+  expect(screen.getByText('Full diagram ↓')).toBeTruthy()
+  expect(
+    screen.getByText(/Coaching takeaways/).parentElement?.hasAttribute('open'),
+  ).toBe(true)
+  expect(
+    screen.getByText('Trap · ' + item.trap).parentElement?.hasAttribute('open'),
+  ).toBe(true)
 })
 
 test.runIf(Boolean(signup))(
@@ -186,8 +199,7 @@ test('a training decision produces a usable guided brief with missing feedback v
   for (const answer of [
     'Revise the exercise',
     'Only enthusiasts respond',
-    'Unknown',
-    'Invite a sample of learners',
+    'Decisions changed show whether the exercise helped.',
     'Set a baseline',
     'Too few replies',
     'Review in one month',
@@ -197,7 +209,7 @@ test('a training decision produces a usable guided brief with missing feedback v
   }
   fireEvent.click(screen.getByText('Data brief'))
   const brief = screen.getByRole('region', { name: 'Working plan' }).textContent
-  expect(brief).toContain('Invite a sample of learners')
+  expect(brief).toContain('Share of invited learners who did not respond')
   expect(brief).toContain('Review in one month')
   expect(brief).toContain('One row per learner')
 })
@@ -301,6 +313,12 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     Authorization: 'Bearer metered',
     'X-UsageTap-Feature': 'coaching.chat',
     'X-UsageTap-Environment': 'production',
+  })
+  expect(
+    JSON.parse(request.mock.calls[1][1].body).response_format,
+  ).toMatchObject({
+    type: 'json_schema',
+    json_schema: { name: 'dashboard_planner', strict: true },
   })
   expect(JSON.parse(request.mock.calls[1][1].body).messages[1].content).toBe(
     context,
@@ -502,7 +520,11 @@ test('the balance compares all saved measures and keeps past suggestions separat
   const request = vi.fn()
   vi.stubGlobal('fetch', request)
   render(<DashboardPlanner />)
-  expect(document.querySelectorAll('.force-column button')).toHaveLength(5)
+  expect(
+    document.querySelectorAll(
+      '[aria-label="Working plan"] .force-column button',
+    ),
+  ).toHaveLength(5)
   fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
   expect(screen.getByText('Measures (2)')).toBeTruthy()
   expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
@@ -520,7 +542,9 @@ test('the balance compares all saved measures and keeps past suggestions separat
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox').value
   const saved = localStorage.getItem('focusedobjective.dashboard-planner.v1')
   fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
-  const rings = Array.from(document.querySelectorAll('.force-hub circle'))
+  const rings = Array.from(
+    document.querySelectorAll('[aria-label="Working plan"] .force-hub circle'),
+  )
   expect(
     rings.map((r) => [
       r.getAttribute('cx'),
@@ -534,18 +558,34 @@ test('the balance compares all saved measures and keeps past suggestions separat
   expect(Number(rings[0].getAttribute('r'))).toBeLessThan(
     Number(rings[1].getAttribute('r')),
   )
-  expect(screen.getByText(/many-way tug-of-war/)).toBeTruthy()
-  expect(screen.queryByText('How much is too much?')).toBeNull()
-  expect(screen.getByText(/what might give elsewhere/)).toBeTruthy()
-  expect(document.querySelectorAll('.force-column button')).toHaveLength(5)
   expect(
-    document.querySelectorAll('.force-diagram > svg:first-child path'),
+    screen.getByRole('region', { name: 'Working plan' }).textContent,
+  ).toMatch(/many-way tug-of-war/)
+  expect(screen.queryByText('How much is too much?')).toBeNull()
+  expect(
+    screen.getByRole('region', { name: 'Working plan' }).textContent,
+  ).toMatch(/what might give elsewhere/)
+  expect(
+    document.querySelectorAll(
+      '[aria-label="Working plan"] .force-column button',
+    ),
+  ).toHaveLength(5)
+  expect(
+    document.querySelectorAll(
+      '[aria-label="Working plan"] .force-diagram > svg:first-child path',
+    ),
   ).toHaveLength(5)
   fireEvent.click(screen.getByRole('button', { name: 'Production rollbacks' }))
   expect(screen.getByText(/notice first/)).toBeTruthy()
-  expect(screen.queryByText('Older check')).toBeNull()
+  expect(
+    screen.getByRole('region', { name: 'Working plan' }).textContent,
+  ).not.toContain('Older check')
   fireEvent.click(screen.getByRole('button', { name: 'Full plan' }))
-  expect(screen.getByText('Earlier messages (1)')).toBeTruthy()
+  expect(
+    screen
+      .getByRole('region', { name: 'Conversation history' })
+      .querySelectorAll('.planner-user'),
+  ).toHaveLength(2)
   expect(screen.getByRole('heading', { name: 'Data brief' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
   expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
@@ -554,4 +594,52 @@ test('the balance compares all saved measures and keeps past suggestions separat
     saved,
   )
   expect(request).not.toHaveBeenCalled()
+})
+
+test('a normal plain reply keeps the plan, cutoffs reject and diagnostics omit private text', async () => {
+  const login = {
+    token: 'a'.repeat(43),
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  }
+  const request = vi.fn()
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.stubGlobal('fetch', request)
+  const context = plannerContext([], 'Which result?', 'PRIVATE_ANSWER')
+  async function send(finish_reason: string) {
+    request
+      .mockResolvedValueOnce(
+        Response.json({ data: { ...login, token: 'PRIVATE_TOKEN' } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              finish_reason,
+              message: {
+                content: 'PRIVATE_REPLY may matter. What would show value?',
+              },
+            },
+          ],
+          usage: { completion_tokens: 42 },
+        }),
+      )
+    return ask(login, context, new AbortController().signal)
+  }
+  try {
+    expect(await send('stop')).toMatchObject({
+      textOnly: true,
+      plan: {},
+      nextQuestion: 'What would show value?',
+    })
+    expect(request).toHaveBeenCalledTimes(2)
+    await expect(send('length')).rejects.toThrow(/output limit/)
+    expect(log).toHaveBeenCalledWith(
+      '[Planner]',
+      { status: 200, finish: 'stop', tokens: 42 },
+      expect.stringContaining('Plan unchanged'),
+    )
+    expect(JSON.stringify(log.mock.calls)).not.toContain('PRIVATE_')
+  } finally {
+    log.mockRestore()
+  }
 })

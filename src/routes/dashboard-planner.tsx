@@ -5,6 +5,7 @@ import {
   Compass,
   Download,
   MessageCircle,
+  LoaderCircle,
   Undo2,
 } from 'lucide-react'
 import {
@@ -25,7 +26,12 @@ import {
   signup,
   signupAvailable,
 } from '#/lib/planner/gateway'
-import { starters, starterFor } from '#/lib/planner/starters'
+import {
+  starters,
+  starterFor,
+  commonMetrics,
+  domainMetrics,
+} from '#/lib/planner/starters'
 import type { Turn, Plan, Takeaway } from '#/lib/planner/engine.mjs'
 import type { Login } from '#/lib/planner/gateway'
 import { showBalance } from '#/lib/planner/balance.mjs'
@@ -79,7 +85,7 @@ function Insight({
     item.kind
   ]
   return (
-    <details className="mt-3" open={expanded}>
+    <details className="mt-3" open>
       <summary>
         {!expanded && kind + ' · '}
         {item.name}
@@ -130,6 +136,9 @@ export function DashboardPlanner() {
   const [edit, setEdit] = useState<{ field: string; draft: string }>()
   const [copyStatus, setCopyStatus] = useState('')
   const hasPair = Boolean(plan.measure && plan.counter)
+  const [arrived, setArrived] = useState(false)
+  const dialogue = useRef<HTMLDivElement>(null)
+  const preview = useRef<HTMLDivElement>(null)
   const balance = useRef<HTMLDivElement>(null)
   const review = useRef<HTMLElement>(null)
   const chat = useRef<HTMLElement>(null)
@@ -247,6 +256,7 @@ export function DashboardPlanner() {
     if (!persist(history, saved) && requireStorage) return false
     setSavedPlans(saved)
     setTurns(history)
+    setArrived(false)
     setEdit(undefined)
     setCopyStatus('')
     setError('')
@@ -291,6 +301,30 @@ export function DashboardPlanner() {
     discussPattern.current = suggest
   })
   useEffect(() => {
+    if (preview.current && last) {
+      const { measure, why, counter, cost } = hasPair ? last.plan : example
+      showBalance(
+        preview.current,
+        { measure, why, counter, cost },
+        undefined,
+        [],
+        true,
+      )
+      for (const kind of ['measure', 'counter']) {
+        const selector = '.force-column.' + kind + ' button'
+        const button =
+          preview.current.querySelector<HTMLButtonElement>(selector)
+        if (button) {
+          button.setAttribute('aria-label', 'Preview ' + button.textContent)
+          button.addEventListener('click', () => {
+            if (view === 'Overview')
+              balance.current
+                ?.querySelector<HTMLButtonElement>(selector)
+                ?.click()
+          })
+        }
+      }
+    }
     if (!balance.current) return
     if (last && hasPair) {
       showBalance(
@@ -324,6 +358,16 @@ export function DashboardPlanner() {
       )
     }
   }, [turns, last, ai, view, example, hasPair])
+  useEffect(() => {
+    const scroll = () => {
+      if (dialogue.current)
+        dialogue.current.scrollTop = dialogue.current.scrollHeight
+    }
+    scroll()
+    window.addEventListener('resize', scroll)
+    return () => window.removeEventListener('resize', scroll)
+  }, [last, prompt])
+
   async function submit(starter?: (typeof starters)[number], session = login) {
     if (busy || !ready) return
     const answer = starter?.prompt ?? draft.trim()
@@ -399,6 +443,7 @@ export function DashboardPlanner() {
       else return
       if (controller.signal.aborted) return
       save([...turns, edit && ai ? { ...turn, field: edit.field } : turn])
+      setArrived(true)
       setDraft(edit?.draft ?? '')
       const complete = turn.ai
         ? !turn.nextQuestion
@@ -417,6 +462,33 @@ export function DashboardPlanner() {
       pending.current = null
     }
   }
+  const metricButtons = (items: typeof starters) => (
+    <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
+      {items.map((item) => (
+        <button
+          className="planner-example"
+          key={item.id}
+          disabled={!ready || busy}
+          onClick={() => {
+            if (draft.trim() && !starters.some((s) => s.prompt === draft)) {
+              setError(
+                'Your draft is still here. Clear it first to try a different example.',
+              )
+              input.current?.focus()
+              return
+            }
+            void submit(item)
+          }}
+        >
+          <span>
+            <span className="planner-eyebrow">{item.domain}</span>
+            {item.prompt}
+          </span>
+          <ArrowRight size={16} className="shrink-0" aria-hidden />
+        </button>
+      ))}
+    </div>
+  )
   const entries = planEntries(plan)
   const exportText = planMarkdown(plan, openQuestion)
   const revision = (key: string, label: string) => (
@@ -536,73 +608,63 @@ export function DashboardPlanner() {
               )}
             </div>
           )}
-          {turns.length > 1 && (
-            <details className="mt-4">
-              <summary>Earlier messages ({turns.length - 1})</summary>
-              <div className="max-h-64 overflow-y-auto">
-                {turns.slice(0, -1).map((t, i) => (
-                  <div key={i} className="planner-row">
-                    <strong>{t.question}</strong>
-                    <p>{t.answer}</p>
-                    {t.reply && <p>{t.reply}</p>}
-                    {t.plan.measure && (
-                      <small>
-                        {t.plan.measure} — {t.plan.why}
-                        <br />
-                        {t.plan.counter} — {t.plan.cost}
-                      </small>
-                    )}
+          {last && (
+            <div
+              ref={dialogue}
+              className="planner-dialogue"
+              role="region"
+              aria-label="Conversation history"
+              tabIndex={0}
+            >
+              {turns.map((turn, index) => {
+                const latest = index === turns.length - 1
+                return (
+                  <div key={index}>
+                    <p className="planner-user">
+                      <strong>You</strong>
+                      {turn.answer}
+                    </p>
+                    <div className="planner-coach">
+                      <strong>
+                        {turn.ai ? 'Focused Objective coach' : 'Guided planner'}
+                        {latest && arrived && (
+                          <span>{finished ? 'Plan ready' : 'New reply'}</span>
+                        )}
+                      </strong>
+                      {turn.textOnly && (
+                        <small>Text reply · Plan unchanged</small>
+                      )}
+                      {turn.reply && <p>{turn.reply}</p>}
+                      {latest ? (
+                        <label htmlFor="idea">{prompt}</label>
+                      ) : (
+                        <>
+                          <p>{turns[index + 1].question}</p>
+                          {turn.plan.measure && (
+                            <details>
+                              <summary>Measures at this point</summary>
+                              <p>
+                                {turn.plan.measure} — {turn.plan.why}
+                              </p>
+                              <p>
+                                {turn.plan.counter} — {turn.plan.cost}
+                              </p>
+                            </details>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </details>
+                )
+              })}
+            </div>
           )}
-          {last &&
-            (last.answer.length > 120 ? (
-              <details className="mt-4">
-                <summary>Your last message</summary>
-                <p>{last.answer}</p>
-              </details>
-            ) : (
-              <p className="planner-user">{last.answer}</p>
-            ))}
-          {last?.reply && (
-            <p className="mt-5" aria-live="polite">
-              {last.reply}
-            </p>
-          )}
-          {last && ai && (
-            <>
-              {plan.measure && (
-                <div className="planner-pair mt-4">
-                  <div>
-                    <strong>Suggested KPI</strong>
-                    <h3>{plan.measure}</h3>
-                    <p>{plan.why}</p>
-                    {revision('measure', 'Change KPI')}
-                  </div>
-                  <div>
-                    <strong>Countermeasure</strong>
-                    <h3>{plan.counter}</h3>
-                    <p>{plan.cost}</p>
-                    {revision('counter', 'Change check')}
-                  </div>
-                </div>
-              )}
-              {!!plan.takeaways?.length && (
-                <details className="mt-4">
-                  <summary>
-                    Coaching takeaways ({plan.takeaways.length}) · Traps (
-                    {plan.takeaways.filter((t) => t.kind === 'trap').length})
-                  </summary>
-                  {plan.takeaways.map((item) => (
-                    <Insight key={item.name} item={item} />
-                  ))}
-                </details>
-              )}
-              {plan.goal && <p>Goal — {plan.goal}</p>}
-            </>
-          )}
+          <div className="sr-only" role="status">
+            {arrived &&
+              (finished
+                ? 'Plan ready for review.'
+                : ['New reply.', last?.reply, prompt].join(' '))}
+          </div>
           {finished && (
             <div className="planner-row">
               <strong>Your draft is ready to review.</strong>
@@ -645,6 +707,7 @@ export function DashboardPlanner() {
           )}
           {!last && !loginRequest && (
             <div className="planner-row">
+              <h2 className="mb-3 text-xl font-bold">{prompt}</h2>
               {ai && !login && (
                 <div className="mb-4">
                   <button
@@ -655,8 +718,8 @@ export function DashboardPlanner() {
                     Login (for AI access) <ArrowRight size={16} />
                   </button>
                   <p>
-                    Sign in to chat with the AI coach. Each message uses AI
-                    credit.
+                    Sign up for a starting allowance of AI credit for planning
+                    and coaching. Each AI message uses credit.
                   </p>
                 </div>
               )}
@@ -667,34 +730,16 @@ export function DashboardPlanner() {
                     : 'Or choose a KPI to send automatically after sign-in'
                   : 'Choose a KPI to start a guided chat'}
               </strong>
-              <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
-                {starters.map((item) => (
-                  <button
-                    className="planner-example"
-                    key={item.id}
-                    disabled={!ready || busy}
-                    onClick={() => {
-                      if (
-                        draft.trim() &&
-                        !starters.some((s) => s.prompt === draft)
-                      ) {
-                        setError(
-                          'Your draft is still here. Clear it first to try a different example.',
-                        )
-                        input.current?.focus()
-                        return
-                      }
-                      void submit(item)
-                    }}
-                  >
-                    <span>
-                      <span className="planner-eyebrow">{item.domain}</span>
-                      {item.prompt}
-                    </span>
-                    <ArrowRight size={16} className="shrink-0" aria-hidden />
-                  </button>
-                ))}
-              </div>
+              {metricButtons(commonMetrics)}
+              <details
+                className="mt-3"
+                open={
+                  domainMetrics.includes(example) && draft === example.prompt
+                }
+              >
+                <summary>More examples by industry</summary>
+                {metricButtons(domainMetrics)}
+              </details>
             </div>
           )}
           {prompt && !loginRequest ? (
@@ -704,21 +749,16 @@ export function DashboardPlanner() {
                 void submit()
               }}
             >
-              <label htmlFor="idea" className="mt-6 block text-xl font-bold">
-                {last ? prompt : 'Or enter your own KPI'}
-              </label>
-              {!last && ai && (
-                <p className="mt-2">
-                  Start with a decision or a problem. The AI coach will help you
-                  choose a measure, check what could get worse and build a data
-                  brief.
-                </p>
+              {!last && (
+                <label htmlFor="idea" className="mt-4 block font-bold">
+                  Or enter your own KPI
+                </label>
               )}
               <textarea
                 ref={input}
                 value={draft}
                 id="idea"
-                rows={4}
+                rows={last ? 2 : 3}
                 maxLength={800}
                 disabled={!ready || busy}
                 aria-describedby="planner-keys"
@@ -752,34 +792,41 @@ export function DashboardPlanner() {
                     box.form?.requestSubmit()
                   }
                 }}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setArrived(false)
+                  setDraft(e.target.value)
+                }}
                 placeholder={
                   last
                     ? 'Your answer…'
                     : 'Describe a goal, decision or concern…'
                 }
               />
-              <p id="planner-keys" className="-mt-2 mb-3 text-sm">
-                Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
-                Ctrl+Enter or Shift+Enter for a new line
-              </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   className="planner-primary"
+                  aria-busy={busy}
                   disabled={
                     !ready || busy || (!(ai && !login) && !draft.trim())
                   }
                 >
+                  {busy && (
+                    <LoaderCircle
+                      className="motion-safe:animate-spin"
+                      size={19}
+                      aria-hidden
+                    />
+                  )}
                   {busy
                     ? ai && login
-                      ? 'Thinking about the trade-off…'
+                      ? 'Thinking…'
                       : 'Working…'
                     : ai
                       ? login
                         ? 'Send to AI'
                         : 'Sign in to continue'
                       : 'Continue'}
-                  <ArrowRight size={16} />
+                  {!busy && <ArrowRight size={16} />}
                 </button>
                 {busy && pending.current && (
                   <button
@@ -790,28 +837,6 @@ export function DashboardPlanner() {
                   </button>
                 )}
               </div>
-              {ai ? (
-                <>
-                  <p className="mt-3 text-sm">
-                    Each message you send uses AI credit.
-                  </p>
-                  <details className="mt-2">
-                    <summary>What goes to AI?</summary>
-                    <p>
-                      UsageTap receives your message, current plan and up to
-                      four recent AI exchanges. Leave out personal or
-                      confidential records.
-                    </p>
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-                      {context}
-                    </pre>
-                  </details>
-                </>
-              ) : (
-                <p className="mt-3 text-sm">
-                  Guided answers stay in this browser. No AI credit needed.
-                </p>
-              )}
             </form>
           ) : null}
           {error && (
@@ -876,20 +901,75 @@ export function DashboardPlanner() {
               </button>
             </div>
           )}
-          <p className="mt-4 text-xs">
-            Plans are saved only in this browser on this device. Download a copy
-            to keep it if you clear browser data.
-          </p>
+          <details className="planner-row">
+            <summary>
+              {ai ? 'AI details & shortcuts' : 'Privacy & shortcuts'}
+            </summary>
+            <p id="planner-keys" className="mt-2 mb-3 text-sm">
+              Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
+              Ctrl+Enter or Shift+Enter for a new line
+            </p>
+            <p>
+              Plans are saved only in this browser. Download a copy before
+              clearing browser data.
+            </p>
+            {ai ? (
+              <>
+                <p>
+                  Each send uses AI credit. UsageTap receives your message,
+                  current question, working plan and up to four recent AI
+                  exchanges. Leave out personal or confidential records.
+                </p>
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                  {context}
+                </pre>
+              </>
+            ) : (
+              <p>Guided answers stay in this browser. No AI credit needed.</p>
+            )}
+          </details>
         </section>
+        {last && (
+          <aside className="planner-preview island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong>
+                {hasPair ? 'Plan preview' : 'Example · ' + example.domain}
+              </strong>
+              <button
+                onClick={() => {
+                  setView('Overview')
+                  requestAnimationFrame(showPlan)
+                }}
+              >
+                Full diagram ↓
+              </button>
+            </div>
+            <div ref={preview} />
+            {hasPair && (
+              <div className="flex justify-between gap-2">
+                {revision('measure', 'Change KPI')}
+                {revision('counter', 'Change check')}
+              </div>
+            )}
+            {plan.goal && <p>Goal — {plan.goal}</p>}
+          </aside>
+        )}
         <section
-          className="island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7"
+          className={
+            'island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7' +
+            (last ? ' lg:col-span-2' : '')
+          }
           ref={review}
           tabIndex={-1}
           aria-label="Working plan"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="display-title text-2xl font-bold">
-              {last ? 'Your working plan' : 'Example · ' + example.domain}
+              {finished
+                ? '✓ Your plan is ready to review'
+                : last
+                  ? 'Your working plan'
+                  : 'Example · ' + example.domain}
             </h2>
             {last && (
               <div className="flex flex-wrap gap-3">
@@ -952,6 +1032,18 @@ export function DashboardPlanner() {
                     </p>
                   )}
                   <div ref={balance} />
+                  {!!plan.takeaways?.length && (
+                    <details className="planner-row" open>
+                      <summary>
+                        Coaching takeaways ({plan.takeaways.length})
+                      </summary>
+                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {plan.takeaways.map((item) => (
+                          <Insight key={item.name} item={item} />
+                        ))}
+                      </div>
+                    </details>
+                  )}
                 </>
               )}
               {view === 'Measures' && hasPair && <div ref={balance} />}
@@ -995,10 +1087,6 @@ export function DashboardPlanner() {
                           <span className="planner-eyebrow">{label}</span>
                           <h3 className="mt-1 font-bold">{title}</h3>
                           <p>{why}</p>
-                          {!ai &&
-                            (label === 'Suggested KPI'
-                              ? revision('measure', 'Change KPI')
-                              : revision('counter', 'Change check'))}
                         </div>
                       ))}
                     </div>

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { commonMetrics } from '../src/lib/planner/starters.ts'
 import { plannerInstructions } from '../src/lib/planner/engine.mjs'
 
 const root = process.argv[2]
@@ -16,6 +17,48 @@ assert.equal(
   'AI coaching prompts differ',
 )
 
+assert.deepEqual(
+  commonMetrics.map(
+    ({
+      prompt,
+      inputs,
+      measure,
+      why,
+      counter,
+      cost,
+      trap,
+      risk,
+      check,
+      question,
+    }) => ({
+      topic: prompt,
+      preparation: inputs,
+      measure,
+      why,
+      counter,
+      cost,
+      trap,
+      risk,
+      check,
+      question,
+    }),
+  ),
+  golden.starters,
+  'Common metric starters differ',
+)
+
+const template = new URL(
+  '../src/lib/planner/planner-request.json',
+  import.meta.url,
+)
+assert.deepEqual(
+  JSON.parse(readFileSync(template, 'utf8')),
+  JSON.parse(
+    readFileSync(resolve(root, 'extension/planner-request.json'), 'utf8'),
+  ),
+  'Planner requests or schemas differ',
+)
+
 // Run the same scenarios against the web engine without changing either checkout.
 const suite = readFileSync(resolve(root, 'test/planner.test.mjs'), 'utf8')
 const reference = '../extension/planner.mjs'
@@ -25,7 +68,9 @@ const run = spawnSync(
   process.execPath,
   ['--experimental-strip-types', '--input-type=module'],
   {
-    input: suite.replaceAll(reference, engine.href),
+    input: suite
+      .replaceAll(reference, engine.href)
+      .replaceAll('../extension/planner-request.json', template.href),
     stdio: ['pipe', 'inherit', 'inherit'],
   },
 )

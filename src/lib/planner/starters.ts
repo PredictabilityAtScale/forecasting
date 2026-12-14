@@ -1,4 +1,105 @@
-export const starters = [
+export const commonMetrics = [
+  {
+    id: 'revenue',
+    domain: 'Finance',
+    prompt: 'Revenue',
+    measure: 'Monthly net revenue',
+    why: 'Compare sales with margin to see whether growth leaves more money to run the business.',
+    counter: 'Contribution margin',
+    cost: 'Discounts or higher delivery costs can leave less of each sale to cover overhead.',
+    trap: 'A shift in product mix',
+    risk: 'A few large orders can mask weaker sales elsewhere.',
+    check:
+      'Compare net revenue and margin by product and segment, then exclude the largest orders.',
+    question: 'Would we keep the offer if sales rose but margin fell?',
+    inputs:
+      'One row per order line with order ID, date, product, segment, sales amount, discounts, refunds and direct costs.',
+  },
+  {
+    id: 'new-signups',
+    domain: 'Acquisition',
+    prompt: 'New signups',
+    measure: 'New accounts per week',
+    why: 'Compare signups with activation to see which channels bring in people who get value.',
+    counter: 'First-week activation rate',
+    cost: 'An easier signup can attract people who never get a useful result.',
+    trap: 'Incomplete follow-up',
+    risk: 'Recent signups have had less time to activate.',
+    check:
+      'Allow seven days for every account. Compare the share completing a useful task by channel.',
+    question: 'Which channel brings in people who go on to use the product?',
+    inputs:
+      'One row per account with signup date, acquisition channel and date of the first useful task, if any.',
+  },
+  {
+    id: 'page-views',
+    domain: 'Website',
+    prompt: 'Page views',
+    measure: 'Page views per week',
+    why: 'Check whether visitors finish their task. Extra views could mean they are searching for a way through.',
+    counter: 'Task completion rate',
+    cost: 'People may load more pages because they cannot find what they need.',
+    trap: 'Repeat visits to the same page',
+    risk: 'Repeated reloads can look like growing interest.',
+    check:
+      'Compare unique sessions and completion rates before and after excluding reloads.',
+    question:
+      'Would fewer views be better if more visitors finished their task?',
+    inputs:
+      'One row per eligible session with date, entry page, page count, reload count, intended task and completion status.',
+  },
+  {
+    id: 'followers',
+    domain: 'Social media',
+    prompt: 'Followers',
+    measure: 'Total followers at month end',
+    why: 'Look at who leaves as well as who joins before repeating a campaign.',
+    counter: 'Unfollows per month',
+    cost: 'A campaign can grow the audience while driving existing followers away.',
+    trap: 'A one-off promotion',
+    risk: 'A prize can draw followers who leave when the promotion ends.',
+    check:
+      'Compare follows and unfollows during the campaign and the following month with a typical month.',
+    question:
+      'Would we run the campaign again if the gains disappeared a month later?',
+    inputs:
+      'One row per account and month with platform, starting followers, follows, unfollows and closing count.',
+  },
+  {
+    id: 'app-downloads',
+    domain: 'Mobile',
+    prompt: 'App downloads',
+    measure: 'First-time downloads per week',
+    why: 'Compare downloads with return visits to see whether a promotion attracts lasting interest.',
+    counter: 'Week-two retention rate',
+    cost: 'A promotion may drive installs without sustained use.',
+    trap: 'Only counting people who opened the app',
+    risk: 'People who never launched it may be missing from usage logs.',
+    check:
+      'Reconcile store downloads with first launches and compare groups with a full two weeks of follow-up.',
+    question: 'How many new users came back after the first week?',
+    inputs:
+      'One row per first download with date, platform, campaign, first launch date if any and use on days 8–14.',
+  },
+  {
+    id: 'active-users',
+    domain: 'Engagement',
+    prompt: 'Active users',
+    measure: 'Monthly active users',
+    why: 'Check opt-outs alongside activity to see whether reminders are wearing people out.',
+    counter: 'Notification opt-out rate',
+    cost: 'Reminders may prompt short visits while making people less willing to hear from you.',
+    trap: 'Counting automatic events',
+    risk: 'Background refreshes can look like user activity.',
+    check:
+      'Exclude automated events and compare completed tasks and opt-outs among similar users.',
+    question: 'Did reminders help people finish something useful?',
+    inputs:
+      'One row per eligible user and month with anonymous ID, completed tasks, reminder exposure and opt-out date if any.',
+  },
+]
+
+export const domainMetrics = [
   {
     id: 'reviews',
     domain: 'Software delivery',
@@ -130,6 +231,8 @@ export const starters = [
       'One row per learner invited to follow up with anonymous ID, lesson, invitation date, response date and whether the response described a changed decision.',
   },
 ]
+
+export const starters = [...domainMetrics, ...commonMetrics]
 
 export function starterFor(id: string | null) {
   return starters.find((item) => item.id === id)

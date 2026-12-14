@@ -2,7 +2,11 @@ Welcome to your new TanStack Start app!
 
 ## Dashboard Planner
 
-Open `/dashboard-planner` from Metric Tools. Choose **Sign in with UsageTap**, then **Send to AI**. Review the proposed KPI and countermeasure in chat, change either suggestion, or open **View plan** to discuss a takeaway or build a prioritized data brief. Review actions fill the message box for you to edit before sending. Guided planning works without a login. It retains one conversation in this browser on this origin. Plan and data brief downloads are Markdown. The consultation link opens the existing booking form without passing conversation data.
+Open `/dashboard-planner` from Metric Tools. Choose a common KPI, expand **More examples by industry**, or enter a custom metric. Clicking an example sends it immediately in AI mode or after sign-in. Cancel sign-in to keep it as an editable draft. New accounts get a starting allowance for planning and coaching. Guided questions work locally without login or credit.
+
+Look for **New reply** in the conversation. The coach helps identify what else to measure and why it might change the decision. Tracking details belong in the **Data brief** unless you ask for implementation help. Wide screens preview the pair beside chat. The full diagram and expanded takeaways appear below. **Save and start new** keeps the current conversation in this browser and **Saved plans** reopens it. Plan and data brief downloads are Markdown. The consultation link opens the booking form without passing conversation data.
+
+Filter the browser console for `[Planner]` to see reply errors, HTTP status, finish reason and output token count when available. Diagnostics omit private content and credentials. Complete plain-text replies can continue the chat with the plan unchanged. Malformed or truncated updates keep your draft. No additional credit is spent automatically to repair formatting.
 
 **Overview** opens with a sketch of the current measures and countermeasures. Before a pair is available, the labeled example stays separate from your plan. Select a label to explore a coaching question. The rings illustrate how much give might be acceptable. They do not show observed values. Open **What could fool us?** questions to see how to check each trap.
 
@@ -14,7 +18,7 @@ Set `VITE_PLANNER_USAGETAP_ORG_ID` only to override the public organization ID. 
 
 With the ID configured, AI is the default. The hosted iframe handles sign-in. The page keeps credentials in memory, exchanges the login for a short-lived gateway credential and sends the current plan, prompt, answer and up to four recent AI exchanges on explicit submission. Confirm attribution and charges with a test account before launch. Tests use mocked responses.
 
-The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension. Keep coaching changes aligned with Golden Insights. With Node 22.16 or later, run `node --experimental-strip-types scripts/check-planner-parity.mjs <path-to-golden-insights>` to compare the AI prompt and run the extension’s planner scenarios against the web engine. Run `npm test` for the website login and conversation flow.
+The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension. Keep coaching changes aligned with Golden Insights. With Node 22.18 or later, edit the PromptOpsKit source in `prompts/planner.md` and run `npm run build:planner` to regenerate the offline request template. Keep it with the source. Run `node --experimental-strip-types scripts/check-planner-parity.mjs <path-to-golden-insights>` to compare the AI prompt, model settings and strict response schema and run the extension’s planner scenarios against the web engine. Run `npm test` for the website login and conversation flow.
 
 # Getting Started
 

@@ -113,3 +113,93 @@
   scroll-margin-top: 6rem;
   overflow-wrap: anywhere;
 }
+
+.fo-planner .planner-dialogue {
+  max-height: clamp(16rem, 42vh, 28rem);
+  margin-top: 1rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding-right: 0.4rem;
+}
+.fo-planner .planner-dialogue .planner-user,
+.fo-planner .planner-coach {
+  width: fit-content;
+  max-width: 94%;
+  padding: 0.8rem 1rem;
+  margin-top: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem 1.15rem 1.15rem;
+  white-space: pre-wrap;
+  background: var(--surface-strong);
+}
+.fo-planner .planner-dialogue .planner-user {
+  max-width: 84%;
+  border-radius: 1.15rem 0.3rem 1.15rem 1.15rem;
+  background: color-mix(in srgb, var(--lagoon) 13%, var(--surface));
+  color: var(--sea-ink);
+}
+.fo-planner .planner-dialogue strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--kicker);
+  margin-bottom: 0.25rem;
+}
+.fo-planner .planner-user strong {
+  justify-content: flex-end;
+}
+.fo-planner .planner-coach strong span {
+  padding: 0.1rem 0.55rem;
+  border-radius: 2rem;
+  background: #17615c;
+  color: white;
+}
+.fo-planner .planner-coach label {
+  display: block;
+  font-weight: 650;
+  margin-top: 0.4rem;
+}
+.fo-planner .planner-dialogue > div:last-child .planner-coach {
+  border-color: var(--lagoon-deep);
+}
+.fo-planner .planner-primary[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.fo-planner .planner-preview {
+  overflow-wrap: anywhere;
+}
+.fo-planner
+  .planner-preview
+  :is(
+    .force-heading,
+    .force-caption,
+    .force-key,
+    .force-question strong,
+    .force-question small
+  ) {
+  display: none;
+}
+.fo-planner .planner-preview .force-diagram {
+  min-height: max(7rem, 26cqi);
+}
+.fo-planner .planner-preview .force-question {
+  padding: 0.6rem 0.85rem;
+}
+@media (max-width: 63.999rem) {
+  .fo-planner .planner-preview {
+    padding: 0 1rem;
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .fo-planner .planner-preview > :first-child,
+  .fo-planner .planner-preview > :nth-child(2) {
+    display: none;
+  }
+  .fo-planner .planner-preview:not(:has(> :nth-child(3))) {
+    display: none;
+  }
+}

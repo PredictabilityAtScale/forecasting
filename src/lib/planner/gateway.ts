@@ -1,4 +1,5 @@
-import { aiTurn, plannerInstructions } from './engine.mjs'
+import { aiTurn, PlannerReplyError } from './engine.mjs'
+import plannerRequest from './planner-request.json'
 
 // Public signup identifier shared with the Golden Coaching extension.
 const id =
@@ -101,24 +102,61 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
         'X-UsageTap-Environment': 'production',
       },
       body: JSON.stringify({
-        model: 'usagetap/standard',
-        max_completion_tokens: 3000,
+        ...plannerRequest,
         messages: [
-          { role: 'system', content: plannerInstructions },
+          ...plannerRequest.messages,
           { role: 'user', content: context },
         ],
       }),
     },
   )
-  if (response.status === 402)
-    throw new Error('Check your AI credit before trying again.')
-  if (response.status === 429)
-    throw new Error('Too many requests. Please wait a moment.')
-  if (!response.ok)
-    throw new Error('AI coaching is unavailable. Your answer is still here.')
+  const diagnostics: { status: number; finish?: string; tokens?: number } = {
+    status: response.status,
+  }
   try {
-    return aiTurn((await response.json()).choices[0].message.content, context)
-  } catch {
-    throw new Error('Incomplete AI response. Your plan is unchanged.')
+    if (response.status === 402)
+      throw new PlannerReplyError('Check your AI credit before trying again.')
+    if (response.status === 429)
+      throw new PlannerReplyError('Too many requests. Please wait a moment.')
+    if (!response.ok)
+      throw new PlannerReplyError(
+        'AI coaching is unavailable. Your answer is still here.',
+      )
+    const output = await response.json()
+    const choice = output?.choices?.[0]
+    if (
+      ['length', 'stop', 'content_filter', 'tool_calls'].includes(
+        choice?.finish_reason,
+      )
+    )
+      diagnostics.finish = choice.finish_reason
+    if (Number.isSafeInteger(output?.usage?.completion_tokens))
+      diagnostics.tokens = output.usage.completion_tokens
+    if (diagnostics.finish === 'length')
+      throw new PlannerReplyError(
+        'The AI reply reached the output limit before it finished.',
+      )
+    if (diagnostics.finish === 'content_filter')
+      throw new PlannerReplyError('The AI provider filtered the reply.')
+    const text = choice?.message?.content
+    if (typeof text !== 'string' || !text.trim())
+      throw new PlannerReplyError('The AI coach did not return a response.')
+    const turn = aiTurn(text, context, diagnostics.finish)
+    if (turn.textOnly)
+      console.warn(
+        '[Planner]',
+        diagnostics,
+        'Text reply received instead of JSON. Plan unchanged.',
+      )
+    return turn
+  } catch (error) {
+    if (signal.aborted) throw error
+    // Native parse errors and untrusted provider messages can include private text.
+    const reason =
+      error instanceof PlannerReplyError
+        ? error.message
+        : 'The AI service returned a malformed response.'
+    console.warn('[Planner]', diagnostics, reason)
+    throw new Error(reason + ' Your draft is unchanged.')
   }
 }
