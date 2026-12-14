@@ -1,10 +1,36 @@
 import { aiTurn, plannerInstructions } from './engine.mjs'
 
-const id = import.meta.env.VITE_PLANNER_USAGETAP_ORG_ID?.trim()
+// Public signup identifier shared with the Golden Coaching extension.
+const id =
+  import.meta.env.VITE_PLANNER_USAGETAP_ORG_ID?.trim() ??
+  'bc29c8b5-18cd-41b9-93d1-91cd89206ed7'
+const endpoint = 'https://api.usagetap.com/v1/customer-signup/' + id
 export const origin = 'https://usagetap.com'
-export const signup =
-  id && /^[a-zA-Z0-9_-]+$/.test(id) ? origin + '/signup/embed/' + id : ''
+export const signup = /^[a-zA-Z0-9_-]{1,100}$/.test(id)
+  ? origin + '/signup/embed/' + id
+  : ''
 export type Login = { token: string; expires_at: string }
+
+// Check only after an explicit sign-in request. An unapproved frame would
+// otherwise be blocked by frame-ancestors without a usable error in the UI.
+export async function signupAvailable(parent: string, signal: AbortSignal) {
+  if (!signup) return false
+  const response = await fetch(endpoint, {
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    referrerPolicy: 'no-referrer',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+    headers: { Accept: 'application/vnd.usagetap.v1+json' },
+  })
+  if (!response.ok) return false
+  const { data } = await response.json()
+  return (
+    data?.gatewayEnabled === true &&
+    typeof data.origin === 'string' &&
+    data.origin.split(';').some((entry: string) => entry.trim() === parent)
+  )
+}
 
 export function readLogin(
   event: MessageEvent,
@@ -28,21 +54,18 @@ export function readLogin(
 }
 
 async function account(login: Login, action: string, signal: AbortSignal) {
-  const response = await fetch(
-    'https://api.usagetap.com/v1/customer-signup/' + id,
-    {
-      method: 'POST',
-      signal,
-      redirect: 'error',
-      cache: 'no-store',
-      credentials: 'omit',
-      headers: {
-        Accept: 'application/vnd.usagetap.v1+json',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ action, token: login.token }),
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    signal,
+    redirect: 'error',
+    cache: 'no-store',
+    credentials: 'omit',
+    headers: {
+      Accept: 'application/vnd.usagetap.v1+json',
+      'Content-Type': 'application/json',
     },
-  )
+    body: JSON.stringify({ action, token: login.token }),
+  })
   if (response.status === 401 || response.status === 404)
     throw new Error('Session expired. Sign in again.')
   if (!response.ok)

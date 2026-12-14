@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { DashboardPlanner } from '../../routes/dashboard-planner'
-import { ask, readLogin, origin, signup } from './gateway'
+import { ask, readLogin, origin, signup, signupAvailable } from './gateway'
 import {
   answerPlan,
   briefMarkdown,
@@ -19,6 +19,7 @@ vi.mock('@tanstack/react-router', () => ({
     <a href={to}>{children}</a>
   ),
 }))
+HTMLElement.prototype.scrollIntoView = vi.fn()
 afterEach(() => {
   cleanup()
   window.history.replaceState({}, '', '/')
@@ -194,13 +195,34 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
   expect(briefMarkdown(turn.plan)).toContain('Verify availability')
   expect(briefMarkdown(turn.plan)).toContain('Revise exercises')
   if (signup) {
+    request.mockResolvedValueOnce(
+      Response.json({
+        data: {
+          gatewayEnabled: true,
+          origin:
+            'chrome-extension://example; ' +
+            window.location.origin +
+            '; https://www.focusedobjective.com',
+        },
+      }),
+    )
     render(<DashboardPlanner />)
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Training' },
     })
-    fireEvent.click(screen.getByText('Sign in for AI'))
-    const frame = screen.getByTitle<HTMLIFrameElement>('Sign in to AI coaching')
+    fireEvent.click(screen.getByText('Sign in with UsageTap'))
+    const frame = await screen.findByTitle<HTMLIFrameElement>(
+      'UsageTap sign-in for AI coaching',
+    )
     expect(frame.src).toBe(signup)
+    expect(request.mock.calls[2][0]).toBe(request.mock.calls[0][0])
+    expect(request.mock.calls[2][1].body).toBeUndefined()
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage')
+    fireEvent.load(frame)
+    expect(post).toHaveBeenCalledWith(
+      { type: 'usagetap.customerSignup.requestGateway' },
+      origin,
+    )
     fireEvent(
       window,
       new MessageEvent('message', {
@@ -210,7 +232,115 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
       }),
     )
     expect(await screen.findByText('Send to AI')).toBeTruthy()
-    expect(request).toHaveBeenCalledTimes(2)
+    expect(request).toHaveBeenCalledTimes(3)
     expect(screen.getByRole('textbox').getAttribute('disabled')).toBeNull()
+    const respond = (changes: object, reply: string, nextQuestion: string) => {
+      request
+        .mockResolvedValueOnce(
+          Response.json({ data: { ...login, token: 'metered' } }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    plan: changes,
+                    reply,
+                    nextQuestion,
+                  }),
+                },
+              },
+            ],
+          }),
+        )
+    }
+    respond(
+      {
+        ...plan,
+        takeaways: [
+          {
+            kind: 'trap',
+            name: 'Response bias',
+            why: 'Only enthusiasts reply.',
+            check: 'Sample nonrespondents.',
+            question: 'Who did we miss?',
+          },
+        ],
+      },
+      'Check for application.',
+      'What changed?',
+    )
+    fireEvent.click(screen.getByText('Send to AI'))
+    await screen.findByRole('textbox', { name: 'What changed?' })
+    fireEvent.click(screen.getByText('Takeaways'))
+    fireEvent.click(screen.getByText('Discuss in chat'))
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox')
+    expect(box.value).toContain('Who did we miss?')
+    fireEvent.click(screen.getByText('Change KPI'))
+    fireEvent.click(screen.getByText('Cancel edit'))
+    expect(box.value).toContain('Who did we miss?')
+    fireEvent.change(box, { target: { value: '' } })
+    fireEvent.click(screen.getByText('Change KPI'))
+    fireEvent.change(box, { target: { value: 'Count verified changes' } })
+    respond({ ...plan, measure: 'Verified changes' }, 'Review a sample.', '')
+    fireEvent.click(screen.getByText('Send to AI'))
+    await screen.findByText('Your draft is ready to review.')
+    const sent = JSON.parse(
+      JSON.parse(request.mock.calls[6][1].body).messages[1].content,
+    )
+    expect(sent.question).toBe('What should the main measure be instead?')
+    expect(sent.recent[0].answer).toBe('Training')
+    expect(sent.plan.measure).toBe(plan.measure)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    fireEvent.click(screen.getByText('Copy plan'))
+    await screen.findByText('Plan copied.')
+    expect(writeText.mock.calls[0][0]).toContain('Verified changes')
+    expect(writeText.mock.calls[0][0]).toContain('Response bias')
+    fireEvent.click(screen.getByText('Data brief'))
+    fireEvent.click(screen.getByText('Refine in chat'))
+    expect(box.value).toContain('prioritized data brief')
+    expect(request).toHaveBeenCalledTimes(7)
   }
 })
+
+test.runIf(Boolean(signup))(
+  'checks exact web origins and preserves the draft if only Chrome is enabled',
+  async () => {
+    const chrome = 'chrome-extension://paikimdpdjdjgbdnepbfndblkhjlbldi'
+    const domains =
+      chrome +
+      '; https://focusedobjective.com; https://www.focusedobjective.com'
+    const request = vi
+      .fn()
+      .mockImplementation(async () =>
+        Response.json({ data: { origin: domains, gatewayEnabled: true } }),
+      )
+    vi.stubGlobal('fetch', request)
+    const signal = new AbortController().signal
+    expect(await signupAvailable('https://focusedobjective.com', signal)).toBe(
+      true,
+    )
+    expect(
+      await signupAvailable('https://www.focusedobjective.com', signal),
+    ).toBe(true)
+    expect(
+      await signupAvailable('https://focusedobjective.com.example.org', signal),
+    ).toBe(false)
+    request.mockResolvedValueOnce(
+      Response.json({ data: { origin: chrome, gatewayEnabled: true } }),
+    )
+    render(<DashboardPlanner />)
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Review speed' },
+    })
+    fireEvent.click(screen.getByText('Sign in with UsageTap'))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.queryByTitle('UsageTap sign-in for AI coaching')).toBeNull()
+    fireEvent.click(screen.getByText('Use guided questions'))
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
+      'Review speed',
+    )
+  },
+)

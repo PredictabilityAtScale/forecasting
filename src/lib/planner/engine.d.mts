@@ -21,6 +21,8 @@ export type Plan = {
 }
 export type Turn = {
   ai: boolean
+  field?: string
+  followUp?: string
   question: string
   answer: string
   reply?: string

@@ -2,13 +2,15 @@ Welcome to your new TanStack Start app!
 
 ## Dashboard Planner
 
-Open `/dashboard-planner` from Metric Tools. Guided planning works without a login. It retains one conversation in this browser on this origin. Plan and data brief downloads are Markdown. The consultation link opens the existing booking form without passing conversation data.
+Open `/dashboard-planner` from Metric Tools. Choose **Sign in with UsageTap**, then **Send to AI**. Review the proposed KPI and countermeasure in chat, change either suggestion, or open **View plan** to discuss a takeaway or build a prioritized data brief. Review actions fill the message box for you to edit before sending. Guided planning works without a login. It retains one conversation in this browser on this origin. Plan and data brief downloads are Markdown. The consultation link opens the existing booking form without passing conversation data.
 
-To enable metered AI coaching, set `VITE_PLANNER_USAGETAP_ORG_ID` to the public organization ID from the Golden Analytics account’s UsageTap signup embed for the web origin. Use only the ID, never a secret or API key. Confirm the signup configuration allows the exact production origin, gateway access is enabled and the intended markup is configured in UsageTap. Rebuild after changing the variable. Leave it unset for guided-only environments. The Chrome extension’s signup origin and login are separate.
+Planner defaults to the Golden Coaching extension’s public UsageTap signup ID. In the same organization, preserve the Chrome extension origin and add `https://focusedobjective.com` and `https://www.focusedobjective.com` as separate allowed origins. UsageTap accepts semicolon-separated entries. Keep gateway access enabled and confirm the intended markup in UsageTap. Each origin signs in separately. The site checks availability on sign-in and keeps guided questions available when signup is unavailable.
+
+Set `VITE_PLANNER_USAGETAP_ORG_ID` only to override the public organization ID. Set it to an empty string for a guided-only build. Never put a secret or API key in this variable. Rebuild after changing it.
 
 With the ID configured, AI is the default. The hosted iframe handles sign-in. The page keeps credentials in memory, exchanges the login for a short-lived gateway credential and sends the current plan, prompt, answer and up to four recent AI exchanges on explicit submission. Confirm attribution and charges with a test account before launch. Tests use mocked responses.
 
-The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension.
+The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension. Keep coaching changes aligned with Golden Insights. With Node 22.16 or later, run `node --experimental-strip-types scripts/check-planner-parity.mjs <path-to-golden-insights>` to compare the AI prompt and run the extension’s planner scenarios against the web engine. Run `npm test` for the website login and conversation flow.
 
 # Getting Started
 

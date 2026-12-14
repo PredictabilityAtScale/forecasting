@@ -57,6 +57,9 @@
 }
 .fo-planner .planner-number {
   align-items: start;
+  flex: 0 0 1.6em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
   font-size: 1rem;
 }
 .fo-planner .planner-row {
@@ -106,4 +109,16 @@
   margin-top: 0.55rem;
   border-color: #bc8943;
   background: color-mix(in srgb, #bc8943 10%, var(--surface));
+}
+.fo-planner .planner-user {
+  margin: 1rem 0 0 auto;
+  width: fit-content;
+  max-width: 92%;
+  background: var(--surface-strong);
+  border-radius: 1rem 1rem 0 1rem;
+  padding: 0.75rem 1rem;
+}
+.fo-planner > div > section {
+  scroll-margin-top: 6rem;
+  overflow-wrap: anywhere;
 }

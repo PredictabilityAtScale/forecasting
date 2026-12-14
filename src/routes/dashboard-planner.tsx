@@ -17,9 +17,16 @@ import {
   plannerContext,
   question,
 } from '#/lib/planner/engine.mjs'
-import { ask, origin, readLogin, signOut, signup } from '#/lib/planner/gateway'
+import {
+  ask,
+  origin,
+  readLogin,
+  signOut,
+  signup,
+  signupAvailable,
+} from '#/lib/planner/gateway'
 import { starters, starterFor } from '#/lib/planner/starters'
-import type { Turn, Plan } from '#/lib/planner/engine.mjs'
+import type { Turn, Plan, Takeaway } from '#/lib/planner/engine.mjs'
 import type { Login } from '#/lib/planner/gateway'
 import '../planner.css'
 
@@ -48,6 +55,45 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
+function Insight({
+  item,
+  expanded = false,
+  discuss,
+}: {
+  item: Takeaway
+  expanded?: boolean
+  discuss?: (text: string) => void
+}) {
+  const kind = { measure: 'Measure', counter: 'Countermeasure', trap: 'Trap' }[
+    item.kind
+  ]
+  return (
+    <details className="mt-3" open={expanded}>
+      <summary>
+        {!expanded && kind + ' · '}
+        {item.name}
+      </summary>
+      <p>{item.why}</p>
+      <p>
+        <strong>Check </strong>
+        {item.check}
+      </p>
+      <p>
+        <strong>Discuss </strong>
+        {item.question}
+      </p>
+      {discuss && (
+        <button
+          aria-label={'Discuss in chat — ' + item.name}
+          onClick={() => discuss(item.name + ' — ' + item.question)}
+        >
+          Discuss in chat
+        </button>
+      )}
+    </details>
+  )
+}
+
 export function DashboardPlanner() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [ready, setReady] = useState(false)
@@ -66,11 +112,35 @@ export function DashboardPlanner() {
   const pending = useRef<AbortController | null>(null)
   const last = turns.at(-1)
   const plan: Plan = last?.plan ?? {}
-  const field = nextField(plan)
-  const prompt =
-    ai && last?.ai
+  const [edit, setEdit] = useState<{ field: string; draft: string }>()
+  const [copyStatus, setCopyStatus] = useState('')
+  const review = useRef<HTMLElement>(null)
+  const chat = useRef<HTMLElement>(null)
+  const field = edit?.field ?? last?.followUp ?? nextField(plan)
+  const finished =
+    !!last && !edit && (ai ? last.ai && !last.nextQuestion : !field)
+  const openQuestion = last?.ai
+    ? last.nextQuestion
+    : question(plan, last?.followUp)
+  function showPlan() {
+    review.current?.focus()
+    review.current?.scrollIntoView({ block: 'start' })
+  }
+  function returnToChat() {
+    chat.current?.scrollIntoView({ block: 'start' })
+    input.current?.focus({ preventScroll: true })
+  }
+  function revise(key: string) {
+    setEdit({ field: key, draft })
+    setDraft('')
+    setError('')
+    requestAnimationFrame(returnToChat)
+  }
+  const prompt = edit
+    ? question(plan, edit.field)
+    : ai && last?.ai
       ? last.nextQuestion || 'What would you like to refine?'
-      : question(plan) || (ai ? 'What would you like to refine?' : '')
+      : question(plan, field) || (ai ? 'What would you like to refine?' : '')
   const context = plannerContext(turns, prompt, draft.trim())
   useEffect(() => {
     const starter = starterFor(
@@ -121,6 +191,8 @@ export function DashboardPlanner() {
   }, [])
   function save(history: Turn[]) {
     setTurns(history)
+    setEdit(undefined)
+    setCopyStatus('')
     setError('')
     try {
       if (history.length)
@@ -143,35 +215,77 @@ export function DashboardPlanner() {
       setDraft(text)
       setError('')
     }
-    input.current?.focus()
+    returnToChat()
   }
   async function submit() {
     if (busy || !ready) return
-    if (ai && !login) {
-      setShowLogin(true)
-      return
-    }
     const answer = draft.trim()
-    if (!answer) return
+    if (!answer && !(ai && !login)) return
+    if (!ai && last && !edit) {
+      if (
+        /^(show (me )?(my |the )?plan|recap|summary|finish|done)[.!?]?$/i.test(
+          answer,
+        )
+      ) {
+        setDraft('')
+        showPlan()
+        return
+      }
+      if (
+        /^why( (this|that|the)( measure| kpi| countermeasure| check)?)?\??$/i.test(
+          answer,
+        )
+      ) {
+        setDraft('')
+        setError([plan.why, plan.cost].filter(Boolean).join(' '))
+        return
+      }
+    }
     const controller = new AbortController()
     pending.current = controller
     setError('')
     setBusy(true)
     try {
+      if (ai && !login) {
+        const available = await signupAvailable(
+          window.location.origin,
+          controller.signal,
+        ).catch(() => false)
+        if (controller.signal.aborted) return
+        setShowLogin(available)
+        if (!available)
+          setError(
+            last?.ai
+              ? 'AI sign-in is unavailable on this site. Your plan is saved in this browser. Try again later.'
+              : 'AI sign-in is unavailable on this site. Choose “Use guided questions” to continue without signing in.',
+          )
+        return
+      }
       let turn: Turn
       if (ai && login) turn = await ask(login, context, controller.signal)
       else if (field)
         turn = {
           ai: false,
+          field,
+          followUp:
+            field === 'measure'
+              ? 'why'
+              : field === 'counter'
+                ? 'cost'
+                : undefined,
           answer,
           question: prompt,
           plan: answerPlan(plan, field, answer),
         }
       else return
       if (controller.signal.aborted) return
-      save([...turns, turn])
-      setDraft('')
-      if (!last) setView('Overview')
+      save([...turns, edit && ai ? { ...turn, field: edit.field } : turn])
+      setDraft(edit?.draft ?? '')
+      const complete = turn.ai
+        ? !turn.nextQuestion
+        : !turn.followUp && !nextField(turn.plan)
+      if (!last || complete) setView('Overview')
+      requestAnimationFrame(complete ? showPlan : returnToChat)
     } catch (e) {
       if (!controller.signal.aborted) {
         const message =
@@ -184,7 +298,16 @@ export function DashboardPlanner() {
       pending.current = null
     }
   }
-  const exportText = planMarkdown(plan, last?.ai ? last.nextQuestion : prompt)
+  const entries = planEntries(plan)
+  const exportText = planMarkdown(plan, openQuestion)
+  const revision = (key: string, label: string) => (
+    <button
+      disabled={busy || !!edit || !!last?.followUp}
+      onClick={() => revise(key)}
+    >
+      {label}
+    </button>
+  )
   return (
     <main className="fo-planner mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
       <header className="mb-7">
@@ -210,6 +333,7 @@ export function DashboardPlanner() {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         <section
           className="island-shell min-w-0 rounded-3xl p-5 sm:p-7"
+          ref={chat}
           aria-label="Planning conversation"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -217,7 +341,12 @@ export function DashboardPlanner() {
               <MessageCircle size={16} />
               {ai ? 'AI coach' : 'Guided questions'}
             </div>
-            {signup && !last?.ai && (
+            {last && (
+              <button disabled={busy} onClick={showPlan}>
+                View plan
+              </button>
+            )}
+            {signup && !last?.ai && !edit && !last?.followUp && (
               <button
                 disabled={busy}
                 onClick={() => {
@@ -226,7 +355,7 @@ export function DashboardPlanner() {
                   setError('')
                 }}
               >
-                {ai ? 'Use guided questions' : 'Switch to AI coach'}
+                {ai ? 'Use guided questions' : 'Use AI coach with UsageTap'}
               </button>
             )}
             {login && (
@@ -251,24 +380,82 @@ export function DashboardPlanner() {
               </button>
             )}
           </div>
-          {last && (
+          {turns.length > 1 && (
             <details className="mt-4">
-              <summary>Conversation ({turns.length})</summary>
+              <summary>Earlier messages ({turns.length - 1})</summary>
               <div className="max-h-64 overflow-y-auto">
-                {turns.map((t, i) => (
+                {turns.slice(0, -1).map((t, i) => (
                   <div key={i} className="planner-row">
                     <strong>{t.question}</strong>
                     <p>{t.answer}</p>
                     {t.reply && <p>{t.reply}</p>}
+                    {t.plan.measure && (
+                      <small>
+                        {t.plan.measure} — {t.plan.why}
+                        <br />
+                        {t.plan.counter} — {t.plan.cost}
+                      </small>
+                    )}
                   </div>
                 ))}
               </div>
             </details>
           )}
+          {last &&
+            (last.answer.length > 120 ? (
+              <details className="mt-4">
+                <summary>Your last message</summary>
+                <p>{last.answer}</p>
+              </details>
+            ) : (
+              <p className="planner-user">{last.answer}</p>
+            ))}
           {last?.reply && (
             <p className="mt-5" aria-live="polite">
               {last.reply}
             </p>
+          )}
+          {last && ai && (
+            <>
+              {plan.measure && (
+                <div className="planner-pair mt-4">
+                  <div>
+                    <strong>Suggested KPI</strong>
+                    <h3>{plan.measure}</h3>
+                    <p>{plan.why}</p>
+                    {revision('measure', 'Change KPI')}
+                  </div>
+                  <div>
+                    <strong>Countermeasure</strong>
+                    <h3>{plan.counter}</h3>
+                    <p>{plan.cost}</p>
+                    {revision('counter', 'Change check')}
+                  </div>
+                </div>
+              )}
+              {!!plan.takeaways?.length && (
+                <details className="mt-4">
+                  <summary>
+                    Coaching takeaways ({plan.takeaways.length}) · Traps (
+                    {plan.takeaways.filter((t) => t.kind === 'trap').length})
+                  </summary>
+                  {plan.takeaways.map((item) => (
+                    <Insight key={item.name} item={item} />
+                  ))}
+                </details>
+              )}
+              {plan.goal && <p>Goal — {plan.goal}</p>}
+            </>
+          )}
+          {finished && (
+            <div className="planner-row">
+              <strong>Your draft is ready to review.</strong>
+              <div className="flex flex-wrap gap-3">
+                {revision('goal', 'Revise goal')}
+                {revision('limit', 'Revise limit')}
+                {revision('check', 'Revise next check')}
+              </div>
+            </div>
           )}
           {prompt ? (
             <form
@@ -280,6 +467,13 @@ export function DashboardPlanner() {
               <label htmlFor="idea" className="mt-6 block text-xl font-bold">
                 {prompt}
               </label>
+              {!last && ai && (
+                <p className="mt-2">
+                  Start with a decision or a problem. The AI coach will help you
+                  choose a measure, check what could get worse and build a data
+                  brief.
+                </p>
+              )}
               <textarea
                 ref={input}
                 value={draft}
@@ -302,11 +496,13 @@ export function DashboardPlanner() {
                   }
                 >
                   {busy
-                    ? 'Working…'
+                    ? ai && login
+                      ? 'Thinking about the trade-off…'
+                      : 'Working…'
                     : ai
                       ? login
                         ? 'Send to AI'
-                        : 'Sign in for AI'
+                        : 'Sign in with UsageTap'
                       : 'Continue'}
                   <ArrowRight size={16} />
                 </button>
@@ -320,33 +516,33 @@ export function DashboardPlanner() {
                 )}
               </div>
               {ai ? (
-                <details className="mt-4">
-                  <summary>What goes to AI?</summary>
-                  <p>
-                    Sending uses AI credit. UsageTap receives your message,
-                    current plan and up to four recent AI exchanges. Leave out
-                    personal or confidential records.
+                <>
+                  <p className="mt-3 text-sm">
+                    Each message you send uses AI credit.
                   </p>
-                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-                    {context}
-                  </pre>
-                </details>
+                  <details className="mt-2">
+                    <summary>What goes to AI?</summary>
+                    <p>
+                      UsageTap receives your message, current plan and up to
+                      four recent AI exchanges. Leave out personal or
+                      confidential records.
+                    </p>
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                      {context}
+                    </pre>
+                  </details>
+                </>
               ) : (
                 <p className="mt-3 text-sm">
                   Guided answers stay in this browser. No AI credit needed.
                 </p>
               )}
             </form>
-          ) : (
-            <p className="mt-6 font-bold">
-              Your draft is ready. Review the data brief and agree on the next
-              check.
-            </p>
-          )}
+          ) : null}
           {showLogin && ai && !login && (
             <iframe
               ref={frame}
-              title="Sign in to AI coaching"
+              title="UsageTap sign-in for AI coaching"
               className="mt-4 h-[26rem] w-full rounded-xl"
               src={signup}
               onLoad={() =>
@@ -403,6 +599,12 @@ export function DashboardPlanner() {
               <button
                 disabled={busy}
                 onClick={() => {
+                  if (edit) {
+                    setDraft(edit.draft)
+                    setEdit(undefined)
+                    setError('')
+                    return
+                  }
                   if (
                     draft.trim() &&
                     !window.confirm(
@@ -410,12 +612,21 @@ export function DashboardPlanner() {
                     )
                   )
                     return
-                  save(turns.slice(0, -1))
+                  const prior = turns.slice(0, -1)
+                  save(prior)
+                  if (
+                    last.field &&
+                    (last.ai ||
+                      last.field !==
+                        (prior.at(-1)?.followUp ??
+                          nextField(prior.at(-1)?.plan ?? {})))
+                  )
+                    setEdit({ field: last.field, draft: '' })
                   setDraft(last.answer)
                   setView('Overview')
                 }}
               >
-                <Undo2 size={15} /> Undo last answer
+                <Undo2 size={15} /> {edit ? 'Cancel edit' : 'Undo last answer'}
               </button>
               <button
                 disabled={busy}
@@ -445,6 +656,8 @@ export function DashboardPlanner() {
         </section>
         <section
           className="island-shell min-w-0 rounded-3xl p-5 sm:p-7"
+          ref={review}
+          tabIndex={-1}
           aria-label="Working plan"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -452,9 +665,26 @@ export function DashboardPlanner() {
               {last ? 'Your working plan' : 'Example · ' + example.domain}
             </h2>
             {last && (
-              <button onClick={() => download('dashboard-plan', exportText)}>
-                <Download size={16} /> Download plan
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button onClick={returnToChat}>Back to chat</button>
+                <button
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(exportText)
+                      setCopyStatus('Plan copied.')
+                    } catch {
+                      setCopyStatus(
+                        'Copy unavailable. Download the plan instead.',
+                      )
+                    }
+                  }}
+                >
+                  Copy plan
+                </button>
+                <button onClick={() => download('dashboard-plan', exportText)}>
+                  <Download size={16} /> Download plan
+                </button>
+              </div>
             )}
           </div>
           {!last ? (
@@ -476,6 +706,12 @@ export function DashboardPlanner() {
             </div>
           ) : (
             <>
+              <p role="status">{copyStatus}</p>
+              <p className="mt-3">
+                {openQuestion
+                  ? 'Still to decide — ' + openQuestion
+                  : 'Review your draft, then return to chat to refine it.'}
+              </p>
               <div className="planner-tabs">
                 {views.map((v) => (
                   <button
@@ -505,43 +741,55 @@ export function DashboardPlanner() {
                       className="mt-4"
                       onClick={() =>
                         suggest(
-                          'Prioritize the data brief. Which fields do we need first, what can we derive, and what still needs verification?',
+                          'Build a prioritized data brief for this decision. What can we use now, derive, connect, start collecting or investigate manually? Include the fields, one row per what, and which decision each check informs. Flag anything we need to verify.',
                         )
                       }
                     >
-                      Refine the brief in chat
+                      {plan.dataBrief?.length
+                        ? 'Refine in chat'
+                        : 'Build brief in chat'}
                     </button>
                   )}
                 </>
               ) : view === 'Takeaways' ? (
                 <>
-                  {planEntries(plan).map(
+                  <nav
+                    className="flex flex-wrap gap-3"
+                    aria-label="Jump to coaching takeaways"
+                  >
+                    {entries.map(
+                      ([label, value]) =>
+                        Array.isArray(value) && (
+                          <button
+                            key={label}
+                            onClick={() =>
+                              document
+                                .getElementById('planner-' + value[0].kind)
+                                ?.focus()
+                            }
+                          >
+                            {label} ({value.length})
+                          </button>
+                        ),
+                    )}
+                  </nav>
+                  {entries.map(
                     ([label, value]) =>
                       Array.isArray(value) && (
-                        <div key={label} className="planner-row">
+                        <div
+                          key={label}
+                          id={'planner-' + value[0].kind}
+                          tabIndex={-1}
+                          className="planner-row"
+                        >
                           <h3 className="planner-eyebrow">{label}</h3>
                           {value.map((item) => (
-                            <details key={item.name} className="mt-3" open>
-                              <summary>{item.name}</summary>
-                              <p>{item.why}</p>
-                              <p>
-                                <strong>Check </strong>
-                                {item.check}
-                              </p>
-                              <p>
-                                <strong>Discuss </strong>
-                                {item.question}
-                              </p>
-                              {ai && (
-                                <button
-                                  onClick={() =>
-                                    suggest(item.name + ' — ' + item.question)
-                                  }
-                                >
-                                  Discuss in chat
-                                </button>
-                              )}
-                            </details>
+                            <Insight
+                              key={item.name}
+                              item={item}
+                              expanded
+                              discuss={ai ? suggest : undefined}
+                            />
                           ))}
                         </div>
                       ),
@@ -557,7 +805,7 @@ export function DashboardPlanner() {
                       className="mt-4"
                       onClick={() =>
                         suggest(
-                          'What other useful measures, countermeasures or traps could change this decision?',
+                          'Bring out the takeaways from our plan. What other measures, countermeasures and traps could change our decision? Include how to test each one.',
                         )
                       }
                     >
@@ -577,11 +825,15 @@ export function DashboardPlanner() {
                           <span className="planner-eyebrow">{label}</span>
                           <h3 className="mt-1 font-bold">{title}</h3>
                           <p>{why}</p>
+                          {!ai &&
+                            (label === 'Suggested KPI'
+                              ? revision('measure', 'Change KPI')
+                              : revision('counter', 'Change check'))}
                         </div>
                       ))}
                     </div>
                   )}
-                  {planEntries(plan).map(
+                  {entries.map(
                     ([label, value]) =>
                       typeof value === 'string' &&
                       ![
