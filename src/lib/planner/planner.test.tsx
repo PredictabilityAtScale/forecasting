@@ -196,7 +196,11 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
   const context = plannerContext([], 'What to measure?', 'Training')
   const turn = await ask(login, context, new AbortController().signal)
   expect(JSON.parse(request.mock.calls[0][1].body).action).toBe('renew_gateway')
-  expect(request.mock.calls[1][1].headers.Authorization).toBe('Bearer metered')
+  expect(request.mock.calls[1][1].headers).toMatchObject({
+    Authorization: 'Bearer metered',
+    'X-UsageTap-Feature': 'coaching.chat',
+    'X-UsageTap-Environment': 'production',
+  })
   expect(JSON.parse(request.mock.calls[1][1].body).messages[1].content).toBe(
     context,
   )

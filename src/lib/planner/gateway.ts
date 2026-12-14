@@ -97,6 +97,8 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer ' + access.token,
+        'X-UsageTap-Feature': 'coaching.chat',
+        'X-UsageTap-Environment': 'production',
       },
       body: JSON.stringify({
         model: 'usagetap/standard',
