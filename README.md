@@ -1,5 +1,15 @@
 Welcome to your new TanStack Start app! 
 
+## Dashboard Planner
+
+Open `/dashboard-planner` from Metric Tools. Guided planning works without a login. It retains one conversation in this browser on this origin. Plan and data brief downloads are Markdown. The consultation link opens the existing booking form without passing conversation data.
+
+To enable metered AI coaching, set `VITE_PLANNER_USAGETAP_ORG_ID` to the public organization ID from the Golden Analytics account’s UsageTap signup embed for the web origin. Use only the ID, never a secret or API key. Confirm the signup configuration allows the exact production origin, gateway access is enabled and the intended markup is configured in UsageTap. Rebuild after changing the variable. Leave it unset for guided-only environments. The Chrome extension’s signup origin and login are separate.
+
+With the ID configured, AI is the default. The hosted iframe handles sign-in. The page keeps credentials in memory, exchanges the login for a short-lived gateway credential and sends the current plan, prompt, answer and up to four recent AI exchanges on explicit submission. Confirm attribution and charges with a test account before launch. Tests use mocked responses.
+
+The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension.
+
 # Getting Started
 
 To run this application:

@@ -1,0 +1,109 @@
+.fo-planner {
+  color: var(--sea-ink);
+}
+.fo-planner p {
+  color: var(--sea-ink-soft);
+  line-height: 1.6;
+}
+.fo-planner :is(button, summary, a) {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--kicker);
+}
+.fo-planner button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.4rem;
+  text-align: left;
+}
+.fo-planner :is(button, summary):hover {
+  text-decoration: underline;
+}
+.fo-planner button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.fo-planner textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+  border-radius: 1rem;
+  margin: 1rem 0;
+}
+.fo-planner :focus-visible {
+  outline: 3px solid var(--lagoon-deep);
+  outline-offset: 3px;
+}
+.fo-planner .planner-primary {
+  border-radius: 999px;
+  background: #17615c;
+  color: #fff;
+  padding: 0.75rem 1.4rem;
+}
+.fo-planner .planner-eyebrow,
+.fo-planner .planner-number {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-transform: uppercase;
+  font-size: 0.73rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--kicker);
+}
+.fo-planner .planner-number {
+  align-items: start;
+  font-size: 1rem;
+}
+.fo-planner .planner-row {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+.fo-planner .planner-row p,
+.fo-planner .planner-pair p {
+  margin: 0.3rem 0;
+  font-size: 0.93rem;
+}
+.fo-planner .planner-example {
+  display: block;
+  margin-top: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+.fo-planner .planner-example[aria-pressed='true'] {
+  border-color: var(--lagoon-deep);
+  background: color-mix(in srgb, var(--lagoon) 12%, var(--surface));
+}
+.fo-planner .planner-tabs {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  margin: 1rem 0;
+}
+.fo-planner .planner-tabs button {
+  padding: 0.4rem 0.75rem;
+  border-radius: 2rem;
+}
+.fo-planner .planner-tabs [aria-pressed='true'] {
+  background: var(--sea-ink);
+  color: var(--bg-base);
+}
+.fo-planner .planner-pair > div {
+  background: color-mix(in srgb, var(--lagoon) 11%, var(--surface));
+  border-left: 3px solid var(--lagoon-deep);
+  padding: 1rem;
+  border-radius: 0 0.8rem 0.8rem 0;
+}
+.fo-planner .planner-pair > div + div {
+  margin-top: 0.55rem;
+  border-color: #bc8943;
+  background: color-mix(in srgb, #bc8943 10%, var(--surface));
+}

@@ -21,6 +21,7 @@ import { Route as MultiFeatureRouteImport } from './routes/multi-feature'
 import { Route as LatentDefectRouteImport } from './routes/latent-defect'
 import { Route as KanbanScrumSimRouteImport } from './routes/kanban-scrum-sim'
 import { Route as KanbanFlowLearningRouteImport } from './routes/kanban-flow-learning'
+import { Route as DashboardPlannerRouteImport } from './routes/dashboard-planner'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CapabilityMatrixRouteImport } from './routes/capability-matrix'
 import { Route as BookembedRouteImport } from './routes/bookembed'
@@ -93,6 +94,11 @@ const KanbanFlowLearningRoute = KanbanFlowLearningRouteImport.update({
   path: '/kanban-flow-learning',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardPlannerRoute = DashboardPlannerRouteImport.update({
+  id: '/dashboard-planner',
+  path: '/dashboard-planner',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/bookembed': typeof BookembedRoute
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
+  '/dashboard-planner': typeof DashboardPlannerRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -182,6 +189,7 @@ export interface FileRoutesByTo {
   '/bookembed': typeof BookembedRoute
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
+  '/dashboard-planner': typeof DashboardPlannerRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -208,6 +216,7 @@ export interface FileRoutesById {
   '/bookembed': typeof BookembedRoute
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
+  '/dashboard-planner': typeof DashboardPlannerRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -235,6 +244,7 @@ export interface FileRouteTypes {
     | '/bookembed'
     | '/capability-matrix'
     | '/contact'
+    | '/dashboard-planner'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -260,6 +270,7 @@ export interface FileRouteTypes {
     | '/bookembed'
     | '/capability-matrix'
     | '/contact'
+    | '/dashboard-planner'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -285,6 +296,7 @@ export interface FileRouteTypes {
     | '/bookembed'
     | '/capability-matrix'
     | '/contact'
+    | '/dashboard-planner'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -311,6 +323,7 @@ export interface RootRouteChildren {
   BookembedRoute: typeof BookembedRoute
   CapabilityMatrixRoute: typeof CapabilityMatrixRoute
   ContactRoute: typeof ContactRoute
+  DashboardPlannerRoute: typeof DashboardPlannerRoute
   KanbanFlowLearningRoute: typeof KanbanFlowLearningRoute
   KanbanScrumSimRoute: typeof KanbanScrumSimRoute
   LatentDefectRoute: typeof LatentDefectRoute
@@ -412,6 +425,13 @@ declare module '@tanstack/react-router' {
       path: '/kanban-flow-learning'
       fullPath: '/kanban-flow-learning'
       preLoaderRoute: typeof KanbanFlowLearningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard-planner': {
+      id: '/dashboard-planner'
+      path: '/dashboard-planner'
+      fullPath: '/dashboard-planner'
+      preLoaderRoute: typeof DashboardPlannerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact': {
@@ -523,6 +543,7 @@ const rootRouteChildren: RootRouteChildren = {
   BookembedRoute: BookembedRoute,
   CapabilityMatrixRoute: CapabilityMatrixRoute,
   ContactRoute: ContactRoute,
+  DashboardPlannerRoute: DashboardPlannerRoute,
   KanbanFlowLearningRoute: KanbanFlowLearningRoute,
   KanbanScrumSimRoute: KanbanScrumSimRoute,
   LatentDefectRoute: LatentDefectRoute,

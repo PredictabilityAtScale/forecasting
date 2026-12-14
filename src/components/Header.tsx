@@ -49,6 +49,7 @@ const forecastingResourceLinks = [
 ]
 
 const metricLinks = [
+  { label: 'Dashboard Planner', to: '/dashboard-planner' },
   { label: 'Team Dashboard', to: '/team-dashboard' },
   { label: 'Wrong Order-O-Meter', to: '/wrong-order' },
   { label: 'Voting Scorer', to: '/voting' },

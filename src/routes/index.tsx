@@ -444,6 +444,16 @@ function App() {
             }
           />
           <ToolCard
+            title="Dashboard Planner"
+            description="Turn a decision into measures, countermeasures and a practical data brief. Find the traps before you build a dashboard."
+            href="/dashboard-planner"
+            delay={510}
+            icon={<svg className="h-7 w-7 text-[var(--lagoon)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z" />
+            </svg>}
+          />
+          <ToolCard
             title="Team Dashboard"
             description="Visualize flow metrics across six dimensions: throughput, cycle time, WIP, defect rate, cumulative flow, and predictability."
             href="/team-dashboard"
