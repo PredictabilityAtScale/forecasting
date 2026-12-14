@@ -28,6 +28,8 @@ import {
 import { starters, starterFor } from '#/lib/planner/starters'
 import type { Turn, Plan, Takeaway } from '#/lib/planner/engine.mjs'
 import type { Login } from '#/lib/planner/gateway'
+import { showBalance } from '#/lib/planner/balance.mjs'
+import '#/lib/planner/balance.css'
 import '../planner.css'
 
 export const Route = createFileRoute('/dashboard-planner')({
@@ -44,7 +46,7 @@ export const Route = createFileRoute('/dashboard-planner')({
   component: DashboardPlanner,
 })
 const storageKey = 'focusedobjective.dashboard-planner.v1'
-const views = ['Overview', 'Takeaways', 'Data brief'] as const
+const views = ['Overview', 'Measures', 'Data brief', 'Full plan'] as const
 function download(name: string, text: string) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(
@@ -114,6 +116,8 @@ export function DashboardPlanner() {
   const plan: Plan = last?.plan ?? {}
   const [edit, setEdit] = useState<{ field: string; draft: string }>()
   const [copyStatus, setCopyStatus] = useState('')
+  const hasPair = Boolean(plan.measure && plan.counter)
+  const balance = useRef<HTMLDivElement>(null)
   const review = useRef<HTMLElement>(null)
   const chat = useRef<HTMLElement>(null)
   const field = edit?.field ?? last?.followUp ?? nextField(plan)
@@ -217,6 +221,44 @@ export function DashboardPlanner() {
     }
     returnToChat()
   }
+  const discussPattern = useRef(suggest)
+  useEffect(() => {
+    discussPattern.current = suggest
+  })
+  useEffect(() => {
+    if (!balance.current) return
+    if (last && hasPair) {
+      showBalance(
+        balance.current,
+        last.plan,
+        ai ? (text) => discussPattern.current(text) : undefined,
+        turns,
+        view === 'Overview',
+      )
+    } else {
+      showBalance(
+        balance.current,
+        {
+          measure: example.measure,
+          why: example.why,
+          counter: example.counter,
+          cost: example.cost,
+          takeaways: [
+            {
+              kind: 'trap',
+              name: example.trap,
+              why: example.risk,
+              check: example.check,
+              question: example.question,
+            },
+          ],
+        },
+        undefined,
+        [],
+        true,
+      )
+    }
+  }, [turns, last, ai, view, example, hasPair])
   async function submit() {
     if (busy || !ready) return
     const answer = draft.trim()
@@ -481,6 +523,37 @@ export function DashboardPlanner() {
                 rows={4}
                 maxLength={800}
                 disabled={!ready || busy}
+                aria-describedby="planner-keys"
+                onKeyDown={(e) => {
+                  if (
+                    e.key !== 'Enter' ||
+                    e.nativeEvent.isComposing ||
+                    e.keyCode === 229 ||
+                    e.shiftKey ||
+                    e.altKey ||
+                    e.metaKey
+                  )
+                    return
+                  e.preventDefault()
+                  const box = e.currentTarget
+                  if (e.ctrlKey) {
+                    if (
+                      box.value.length -
+                        (box.selectionEnd - box.selectionStart) <
+                      box.maxLength
+                    ) {
+                      box.setRangeText(
+                        '\n',
+                        box.selectionStart,
+                        box.selectionEnd,
+                        'end',
+                      )
+                      setDraft(box.value)
+                    }
+                  } else if (!e.repeat && draft.trim()) {
+                    box.form?.requestSubmit()
+                  }
+                }}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder={
                   last
@@ -488,6 +561,10 @@ export function DashboardPlanner() {
                     : 'Describe a goal, decision or concern…'
                 }
               />
+              <p id="planner-keys" className="-mt-2 mb-3 text-sm">
+                Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
+                Ctrl+Enter or Shift+Enter for a new line
+              </p>
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   className="planner-primary"
@@ -688,22 +765,13 @@ export function DashboardPlanner() {
             )}
           </div>
           {!last ? (
-            <div>
-              {[
-                ['A measure that fits the decision', example.measure],
-                ['A check on the cost', example.counter + '. ' + example.cost],
-                ['A trap to test', example.risk + ' ' + example.check],
-                ['A data brief', example.inputs],
-              ].map(([title, body], i) => (
-                <div className="planner-row flex gap-4" key={title}>
-                  <span className="planner-number">0{i + 1}</span>
-                  <div>
-                    <strong>{title}</strong>
-                    <p>{body}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <>
+              <div ref={balance} />
+              <details className="planner-row">
+                <summary>Example data brief</summary>
+                <p>{example.inputs}</p>
+              </details>
+            </>
           ) : (
             <>
               <p role="status">{copyStatus}</p>
@@ -723,6 +791,20 @@ export function DashboardPlanner() {
                   </button>
                 ))}
               </div>
+              {view === 'Overview' && (
+                <>
+                  <p className="text-sm">{plan.decision || plan.topic}</p>
+                  {!hasPair && (
+                    <p className="mt-3">
+                      <strong>Example · {example.domain}</strong> — Your sketch
+                      will appear here once you have a measure and a
+                      countermeasure.
+                    </p>
+                  )}
+                  <div ref={balance} />
+                </>
+              )}
+              {view === 'Measures' && hasPair && <div ref={balance} />}
               {view === 'Data brief' ? (
                 <>
                   <button
@@ -751,8 +833,27 @@ export function DashboardPlanner() {
                     </button>
                   )}
                 </>
-              ) : view === 'Takeaways' ? (
+              ) : view === 'Measures' ? (
                 <>
+                  {plan.measure && (
+                    <div className="planner-pair">
+                      {[
+                        ['Suggested KPI', plan.measure, plan.why],
+                        ['Countermeasure', plan.counter, plan.cost],
+                      ].map(([label, title, why]) => (
+                        <div key={label}>
+                          <span className="planner-eyebrow">{label}</span>
+                          <h3 className="mt-1 font-bold">{title}</h3>
+                          <p>{why}</p>
+                          {!ai &&
+                            (label === 'Suggested KPI'
+                              ? revision('measure', 'Change KPI')
+                              : revision('counter', 'Change check'))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <nav
                     className="flex flex-wrap gap-3"
                     aria-label="Jump to coaching takeaways"
@@ -813,44 +914,29 @@ export function DashboardPlanner() {
                     </button>
                   )}
                 </>
-              ) : (
+              ) : view === 'Full plan' ? (
                 <>
-                  {plan.measure && (
-                    <div className="planner-pair">
-                      {[
-                        ['Suggested KPI', plan.measure, plan.why],
-                        ['Countermeasure', plan.counter, plan.cost],
-                      ].map(([label, title, why]) => (
-                        <div key={label}>
-                          <span className="planner-eyebrow">{label}</span>
-                          <h3 className="mt-1 font-bold">{title}</h3>
-                          <p>{why}</p>
-                          {!ai &&
-                            (label === 'Suggested KPI'
-                              ? revision('measure', 'Change KPI')
-                              : revision('counter', 'Change check'))}
-                        </div>
-                      ))}
+                  {entries.map(([label, value]) => (
+                    <div key={label} className="planner-row">
+                      <strong>{label}</strong>
+                      {Array.isArray(value) ? (
+                        value.map((item) => (
+                          <Insight key={item.name} item={item} expanded />
+                        ))
+                      ) : (
+                        <p>{value || 'Still open'}</p>
+                      )}
                     </div>
-                  )}
-                  {entries.map(
-                    ([label, value]) =>
-                      typeof value === 'string' &&
-                      ![
-                        'Topic',
-                        'Suggested KPI',
-                        'Why',
-                        'Countermeasure',
-                        'What it protects',
-                      ].includes(label) && (
-                        <div key={label} className="planner-row">
-                          <strong>{label}</strong>
-                          <p>{value}</p>
-                        </div>
-                      ),
-                  )}
+                  ))}
+                  <h3 className="planner-row font-bold">Data brief</h3>
+                  {briefEntries(plan).map(([label, body], i) => (
+                    <div key={i} className="mt-3">
+                      <strong>{label}</strong>
+                      <p className="whitespace-pre-line">{body}</p>
+                    </div>
+                  ))}
                 </>
-              )}
+              ) : null}
             </>
           )}
           <div className="planner-row">

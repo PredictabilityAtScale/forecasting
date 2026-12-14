@@ -4,6 +4,10 @@ Welcome to your new TanStack Start app!
 
 Open `/dashboard-planner` from Metric Tools. Choose **Sign in with UsageTap**, then **Send to AI**. Review the proposed KPI and countermeasure in chat, change either suggestion, or open **View plan** to discuss a takeaway or build a prioritized data brief. Review actions fill the message box for you to edit before sending. Guided planning works without a login. It retains one conversation in this browser on this origin. Plan and data brief downloads are Markdown. The consultation link opens the existing booking form without passing conversation data.
 
+**Overview** opens with a sketch of the current measures and countermeasures. Before a pair is available, the labeled example stays separate from your plan. Select a label to explore a coaching question. The rings illustrate how much give might be acceptable. They do not show observed values. Open **What could fool us?** questions to see how to check each trap.
+
+Use **Measures** to compare hypothetical trends and read definitions, **Data brief** to plan the evidence, and **Full plan** to review the written draft. Press Enter to submit, or Ctrl+Enter or Shift+Enter for a new line.
+
 Planner defaults to the Golden Coaching extension’s public UsageTap signup ID. In the same organization, preserve the Chrome extension origin and add `https://focusedobjective.com` and `https://www.focusedobjective.com` as separate allowed origins. UsageTap accepts semicolon-separated entries. Keep gateway access enabled and confirm the intended markup in UsageTap. Each origin signs in separately. The site checks availability on sign-in and keeps guided questions available when signup is unavailable.
 
 Set `VITE_PLANNER_USAGETAP_ORG_ID` only to override the public organization ID. Set it to an empty string for a guided-only build. Never put a secret or API key in this variable. Rebuild after changing it.

@@ -108,12 +108,20 @@ test('guided planner works without a dashboard and restores the conversation', (
     fireEvent.click(screen.getByText('Use guided questions'))
   fireEvent.click(screen.getByText('Can we merge more PRs within seven days?'))
   fireEvent.click(screen.getByText('Continue'))
-  expect(screen.getByText('Share of PRs merged within seven days')).toBeTruthy()
-  fireEvent.click(screen.getByText('Takeaways'))
+  expect(
+    screen.getByRole('button', {
+      name: 'Share of PRs merged within seven days',
+    }),
+  ).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
   expect(screen.getByText('A different mix of work')).toBeTruthy()
   page.unmount()
   render(<DashboardPlanner />)
-  expect(screen.getByText('Share of PRs merged within seven days')).toBeTruthy()
+  expect(
+    screen.getByRole('button', {
+      name: 'Share of PRs merged within seven days',
+    }),
+  ).toBeTruthy()
   fireEvent.click(screen.getByText('Data brief'))
   expect(screen.getByText('Download data brief')).toBeTruthy()
   expect(
@@ -271,9 +279,9 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
       'Check for application.',
       'What changed?',
     )
-    fireEvent.click(screen.getByText('Send to AI'))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     await screen.findByRole('textbox', { name: 'What changed?' })
-    fireEvent.click(screen.getByText('Takeaways'))
+    fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
     fireEvent.click(screen.getByText('Discuss in chat'))
     const box = screen.getByRole<HTMLTextAreaElement>('textbox')
     expect(box.value).toContain('Who did we miss?')
@@ -344,3 +352,104 @@ test.runIf(Boolean(signup))(
     )
   },
 )
+
+test('Enter continues, Ctrl+Enter replaces the selection with a newline and composition never submits', () => {
+  render(<DashboardPlanner />)
+  if (screen.queryByText('Use guided questions'))
+    fireEvent.click(screen.getByText('Use guided questions'))
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox')
+  fireEvent.change(box, { target: { value: 'Review or speed' } })
+  box.setSelectionRange(6, 10)
+  fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true })
+  expect(box.value).toBe('Review\nspeed')
+  expect(box.selectionStart).toBe(7)
+  expect(fireEvent.keyDown(box, { key: 'Enter', shiftKey: true })).toBe(true)
+  fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+  fireEvent.keyDown(box, { key: 'Enter', repeat: true })
+  expect(box.value).toBe('Review\nspeed')
+  fireEvent.keyDown(box, { key: 'Enter' })
+  expect(screen.getByText('Undo last answer')).toBeTruthy()
+  expect(box.value).toBe('')
+})
+
+test('the balance compares all saved measures and keeps past suggestions separate without sending', () => {
+  const plan = {
+    measure: 'Seven-day merge rate',
+    counter: 'New defects',
+    takeaways: [
+      { kind: 'measure', name: 'Draft time' },
+      { kind: 'counter', name: 'Production rollbacks' },
+      { kind: 'counter', name: 'Reopened PR warning' },
+      { kind: 'trap', name: 'Changing PR mix' },
+    ],
+  }
+  const turn = {
+    ai: true,
+    question: 'What matters?',
+    answer: 'PRs',
+    nextQuestion: 'What counts?',
+    plan,
+  }
+  localStorage.setItem(
+    'focusedobjective.dashboard-planner.v1',
+    JSON.stringify([
+      { ...turn, plan: { ...plan, counter: 'Older check' } },
+      turn,
+    ]),
+  )
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  render(<DashboardPlanner />)
+  expect(document.querySelectorAll('.force-column button')).toHaveLength(5)
+  fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
+  expect(screen.getByText('Measures (2)')).toBeTruthy()
+  expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
+  expect(screen.getByText('Earlier ideas (1)')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Draft time' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Reopened PR warning' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Opposite' }))
+  expect(screen.getByText('Falling')).toBeTruthy()
+  if (signup) {
+    fireEvent.click(screen.getByText('Discuss this pattern →'))
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toContain(
+      '“Draft time” is rising and “Reopened PR warning” is falling',
+    )
+  }
+  const draft = screen.getByRole<HTMLTextAreaElement>('textbox').value
+  const saved = localStorage.getItem('focusedobjective.dashboard-planner.v1')
+  fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+  const rings = Array.from(document.querySelectorAll('.force-hub circle'))
+  expect(
+    rings.map((r) => [
+      r.getAttribute('cx'),
+      r.getAttribute('cy'),
+      r.getAttribute('class'),
+    ]),
+  ).toEqual([
+    ['50', '50', 'expected'],
+    ['50', '50', 'beyond'],
+  ])
+  expect(Number(rings[0].getAttribute('r'))).toBeLessThan(
+    Number(rings[1].getAttribute('r')),
+  )
+  expect(screen.getByText(/many-way tug-of-war/)).toBeTruthy()
+  expect(screen.queryByText('How much is too much?')).toBeNull()
+  expect(screen.getByText(/what might give elsewhere/)).toBeTruthy()
+  expect(document.querySelectorAll('.force-column button')).toHaveLength(5)
+  expect(
+    document.querySelectorAll('.force-diagram > svg:first-child path'),
+  ).toHaveLength(5)
+  fireEvent.click(screen.getByRole('button', { name: 'Production rollbacks' }))
+  expect(screen.getByText(/notice first/)).toBeTruthy()
+  expect(screen.queryByText('Older check')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Full plan' }))
+  expect(screen.getByText('Earlier messages (1)')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Data brief' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
+  expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(draft)
+  expect(localStorage.getItem('focusedobjective.dashboard-planner.v1')).toBe(
+    saved,
+  )
+  expect(request).not.toHaveBeenCalled()
+})
