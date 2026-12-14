@@ -18,27 +18,11 @@ const PRODUCT_HIGHLIGHTS = [
       'An AI copilot experience for faster answers and better decisions, helping teams turn scattered information into actionable, context-aware guidance.',
   },
   {
-    name: 'LLM as a Service',
-    href: 'https://llmasaservice.io',
-    logo: '/images/products/llm-service-logo.svg',
-    summary:
-      'Managed LLM infrastructure that accelerates shipping AI-powered products with reliable performance, security-minded controls, and clean integrations.',
-  },
-
-  {
     name: 'FocusedFit AI',
     href: 'https://focusedfit.ai',
     logo: '/images/products/focusedfit-logo.png',
     summary:
       'AI-powered recruiting support designed to help teams identify stronger-fit candidates faster, streamline screening, and improve hiring confidence.',
-  },
-  {
-    name: 'HeyCasey',
-    href: 'https://heycasey.io',
-    logo: '/images/products/heycasey-logo.svg',
-    summary:
-      'A conversational AI assistant focused on productivity, helping individuals and teams move from ideas to polished work with less friction.',
-    logoOnDark: true,
   },
 ] as const
 
@@ -122,7 +106,7 @@ function App() {
           </p>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-3">
           {PRODUCT_HIGHLIGHTS.map((product) => (
             <a
               key={product.href}
@@ -131,9 +115,7 @@ function App() {
               rel="noopener noreferrer"
               className="feature-card group flex items-start gap-4 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-5 no-underline transition hover:-translate-y-0.5"
             >
-              <div
-                className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--line)] p-2 ${'logoOnDark' in product ? 'bg-[#111827]' : 'bg-white'}`}
-              >
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--line)] bg-white p-2">
                 <img
                   src={product.logo}
                   alt={`${product.name} logo`}

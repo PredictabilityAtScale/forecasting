@@ -39,8 +39,8 @@ const forecastingResourceLinks = [
     href: 'https://github.com/FocusedObjective/FocusedObjective.Resources/raw/master/Spreadsheets/Demand%20Forecasting.xlsx',
   },
   {
-    label: 'KanbanSim and ScrumSim App',
-    href: 'https://llmasaservice.io/wp-content/uploads/2025/01/KanbanSimv4.zip',
+    label: 'Download KanbanSim and ScrumSim (ZIP)',
+    href: '/downloads/KanbanSimv4.zip',
   },
   {
     label: 'More Agile Data Notebooks',

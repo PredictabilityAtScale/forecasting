@@ -65,15 +65,14 @@
   font-size: 0.93rem;
 }
 .fo-planner .planner-example {
-  display: block;
-  margin-top: 0.5rem;
+  justify-content: space-between;
   padding: 0.65rem 0.9rem;
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 0.85rem;
   background: var(--surface);
 }
-.fo-planner .planner-example[aria-pressed='true'] {
+.fo-planner .planner-example:is(:hover, :focus-visible) {
   border-color: var(--lagoon-deep);
   background: color-mix(in srgb, var(--lagoon) 12%, var(--surface));
 }

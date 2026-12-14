@@ -46,6 +46,15 @@ export const Route = createFileRoute('/dashboard-planner')({
   component: DashboardPlanner,
 })
 const storageKey = 'focusedobjective.dashboard-planner.v1'
+type SavedPlan = { turns: Turn[]; savedAt: number }
+
+function validHistory(value: unknown): value is Turn[] {
+  return (
+    Array.isArray(value) &&
+    value.every((t) => t?.plan && typeof t.answer === 'string')
+  )
+}
+
 const views = ['Overview', 'Measures', 'Data brief', 'Full plan'] as const
 function download(name: string, text: string) {
   const link = document.createElement('a')
@@ -99,12 +108,16 @@ function Insight({
 export function DashboardPlanner() {
   const [turns, setTurns] = useState<Turn[]>([])
   const [ready, setReady] = useState(false)
+  const [savedPlans, setSavedPlans] = useState<SavedPlan[]>([])
+  const stored = useRef<string | null>(null)
   const [draft, setDraft] = useState('')
   const [example, setExample] = useState(starters[0])
   const [requested, setRequested] = useState(false)
   const [ai, setAi] = useState(Boolean(signup))
   const [login, setLogin] = useState<Login | null>(null)
-  const [showLogin, setShowLogin] = useState(false)
+  const [loginRequest, setLoginRequest] = useState<{
+    resume?: (session: Login) => void
+  } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [storageWarning, setStorageWarning] = useState('')
@@ -156,15 +169,26 @@ export function DashboardPlanner() {
     try {
       const saved = localStorage.getItem(storageKey)
       if (saved) {
-        const history = JSON.parse(saved)
+        const data = JSON.parse(saved)
+        // Older browsers may still have the original single conversation.
+        const history = Array.isArray(data) ? data : data.active
+        const savedItems = Array.isArray(data) ? [] : data.saved
         if (
-          !Array.isArray(history) ||
-          !history.every((t) => t?.plan && typeof t.answer === 'string')
+          !validHistory(history) ||
+          !Array.isArray(savedItems) ||
+          !savedItems.every(
+            (item) =>
+              validHistory(item?.turns) &&
+              item.turns.length &&
+              Number.isFinite(item.savedAt),
+          )
         )
           throw Error()
+        stored.current = saved
+        setSavedPlans(savedItems)
         setTurns(history)
         if (history.length) {
-          setAi(Boolean(signup && history.at(-1).ai))
+          setAi(Boolean(signup && history.at(-1)?.ai))
           const original = starters.find(
             (item) => item.prompt === history[0].answer,
           )
@@ -179,35 +203,76 @@ export function DashboardPlanner() {
       )
     }
     setReady(true)
+    return () => pending.current?.abort()
+  }, [])
+  useEffect(() => {
+    if (!loginRequest) return
     function receive(event: MessageEvent) {
       const session = readLogin(event, frame.current?.contentWindow ?? null)
       if (session) {
+        window.removeEventListener('message', receive)
         setLogin(session)
-        setShowLogin(false)
+        setLoginRequest(null)
         setError('')
+        loginRequest?.resume?.(session)
       }
     }
     window.addEventListener('message', receive)
-    return () => {
-      window.removeEventListener('message', receive)
-      pending.current?.abort()
+    frame.current?.scrollIntoView({ block: 'center' })
+    return () => window.removeEventListener('message', receive)
+  }, [loginRequest])
+  function persist(active: Turn[], saved: SavedPlan[]) {
+    try {
+      if (localStorage.getItem(storageKey) !== stored.current) {
+        setStorageWarning(
+          'Saved plans changed in another tab or could not be read. Download this plan before reloading.',
+        )
+        return false
+      }
+      const value =
+        active.length || saved.length ? JSON.stringify({ active, saved }) : null
+      if (value) localStorage.setItem(storageKey, value)
+      else localStorage.removeItem(storageKey)
+      stored.current = value
+      setStorageWarning('')
+      return true
+    } catch {
+      setStorageWarning(
+        'Could not save in this browser. Download your plan before leaving.',
+      )
+      return false
     }
-  }, [])
-  function save(history: Turn[]) {
+  }
+  function save(history: Turn[], saved = savedPlans, requireStorage = false) {
+    if (!persist(history, saved) && requireStorage) return false
+    setSavedPlans(saved)
     setTurns(history)
     setEdit(undefined)
     setCopyStatus('')
     setError('')
-    try {
-      if (history.length)
-        localStorage.setItem(storageKey, JSON.stringify(history))
-      else localStorage.removeItem(storageKey)
-      setStorageWarning('')
-    } catch {
-      setStorageWarning(
-        'Browser storage unavailable. Download your plan before leaving.',
-      )
-    }
+    return true
+  }
+  function switchPlan(target?: SavedPlan, discard = false) {
+    if (
+      !discard &&
+      (draft.trim() || edit?.draft.trim()) &&
+      !window.confirm('Discard your unsent draft? Sent messages will be saved.')
+    )
+      return
+    const saved = savedPlans.filter((item) => item !== target)
+    if (!discard && turns.length) saved.unshift({ turns, savedAt: Date.now() })
+    const history = target?.turns ?? []
+    if (!save(history, saved, true)) return
+    setDraft(!target && requested ? example.prompt : '')
+    setExample(
+      starters.find((item) => item.prompt === history[0]?.answer) ??
+        (requested && !target ? example : starters[0]),
+    )
+    setRequested(false)
+    setView('Overview')
+    setAi(Boolean(signup && (!target || history.at(-1)?.ai)))
+    setLoginRequest(null)
+    requestAnimationFrame(returnToChat)
   }
   function suggest(text: string) {
     if (busy) return
@@ -259,9 +324,13 @@ export function DashboardPlanner() {
       )
     }
   }, [turns, last, ai, view, example, hasPair])
-  async function submit() {
+  async function submit(starter?: (typeof starters)[number], session = login) {
     if (busy || !ready) return
-    const answer = draft.trim()
+    const answer = starter?.prompt ?? draft.trim()
+    if (starter) {
+      setExample(starter)
+      setDraft(answer)
+    }
     if (!answer && !(ai && !login)) return
     if (!ai && last && !edit) {
       if (
@@ -288,14 +357,17 @@ export function DashboardPlanner() {
     setError('')
     setBusy(true)
     try {
-      if (ai && !login) {
+      if (ai && !session) {
         const available = await signupAvailable(
           window.location.origin,
           controller.signal,
         ).catch(() => false)
         if (controller.signal.aborted) return
-        setShowLogin(available)
-        if (!available)
+        if (available) {
+          setLoginRequest({
+            resume: starter ? (auth) => void submit(starter, auth) : undefined,
+          })
+        } else
           setError(
             last?.ai
               ? 'AI sign-in is unavailable on this site. Your plan is saved in this browser. Try again later.'
@@ -304,7 +376,12 @@ export function DashboardPlanner() {
         return
       }
       let turn: Turn
-      if (ai && login) turn = await ask(login, context, controller.signal)
+      if (ai && session)
+        turn = await ask(
+          session,
+          plannerContext(turns, prompt, answer),
+          controller.signal,
+        )
       else if (field)
         turn = {
           ai: false,
@@ -351,7 +428,7 @@ export function DashboardPlanner() {
     </button>
   )
   return (
-    <main className="fo-planner mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main className="fo-planner w-full px-2 py-5 sm:py-8 sm:px-6 lg:px-8">
       <header className="mb-7">
         <div className="planner-eyebrow">
           <Compass size={17} /> Metric tools
@@ -374,7 +451,7 @@ export function DashboardPlanner() {
       </header>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         <section
-          className="island-shell min-w-0 rounded-3xl p-5 sm:p-7"
+          className="island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7"
           ref={chat}
           aria-label="Planning conversation"
         >
@@ -393,11 +470,11 @@ export function DashboardPlanner() {
                 disabled={busy}
                 onClick={() => {
                   setAi(!ai)
-                  setShowLogin(false)
+                  setLoginRequest(null)
                   setError('')
                 }}
               >
-                {ai ? 'Use guided questions' : 'Use AI coach with UsageTap'}
+                {ai ? 'Use guided questions' : 'Use AI coach'}
               </button>
             )}
             {login && (
@@ -422,6 +499,43 @@ export function DashboardPlanner() {
               </button>
             )}
           </div>
+          {(last || savedPlans.length > 0) && (
+            <div className="planner-row flex flex-wrap items-center gap-3">
+              {last && (
+                <button
+                  className="planner-primary"
+                  disabled={busy || !ready}
+                  onClick={() => switchPlan()}
+                >
+                  Save and start new
+                </button>
+              )}
+              {savedPlans.length > 0 && (
+                <details className="min-w-0 grow">
+                  <summary>Saved plans ({savedPlans.length})</summary>
+                  <p>Opening a plan saves your current conversation first.</p>
+                  {savedPlans.map((item, i) => (
+                    <button
+                      className="planner-example"
+                      key={i}
+                      disabled={busy}
+                      onClick={() => switchPlan(item)}
+                    >
+                      <span>
+                        {item.turns[0].answer.slice(0, 100)}
+                        <small className="block">
+                          {new Date(item.savedAt).toLocaleString()} ·{' '}
+                          {item.turns.length}{' '}
+                          {item.turns.length === 1 ? 'message' : 'messages'}
+                        </small>
+                      </span>
+                      <ArrowRight size={16} className="shrink-0" aria-hidden />
+                    </button>
+                  ))}
+                </details>
+              )}
+            </div>
+          )}
           {turns.length > 1 && (
             <details className="mt-4">
               <summary>Earlier messages ({turns.length - 1})</summary>
@@ -499,7 +613,91 @@ export function DashboardPlanner() {
               </div>
             </div>
           )}
-          {prompt ? (
+          {loginRequest && ai && !login && (
+            <div className="planner-row">
+              <strong>Login (for AI access)</strong>
+              {loginRequest.resume && (
+                <p>
+                  After sign-in, we’ll send “{draft}” to the AI coach using AI
+                  credit.
+                </p>
+              )}
+              <button
+                onClick={() => {
+                  setLoginRequest(null)
+                }}
+              >
+                Cancel sign-in
+              </button>
+              <iframe
+                ref={frame}
+                title="Login (for AI access)"
+                className="mt-4 h-[26rem] w-full rounded-xl"
+                src={signup}
+                onLoad={() =>
+                  frame.current?.contentWindow?.postMessage(
+                    { type: 'usagetap.customerSignup.requestGateway' },
+                    origin,
+                  )
+                }
+              />
+            </div>
+          )}
+          {!last && !loginRequest && (
+            <div className="planner-row">
+              {ai && !login && (
+                <div className="mb-4">
+                  <button
+                    className="planner-primary"
+                    disabled={!ready || busy}
+                    onClick={() => void submit()}
+                  >
+                    Login (for AI access) <ArrowRight size={16} />
+                  </button>
+                  <p>
+                    Sign in to chat with the AI coach. Each message uses AI
+                    credit.
+                  </p>
+                </div>
+              )}
+              <strong>
+                {ai
+                  ? login
+                    ? 'Choose a KPI to send to AI (uses credit)'
+                    : 'Or choose a KPI to send automatically after sign-in'
+                  : 'Choose a KPI to start a guided chat'}
+              </strong>
+              <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
+                {starters.map((item) => (
+                  <button
+                    className="planner-example"
+                    key={item.id}
+                    disabled={!ready || busy}
+                    onClick={() => {
+                      if (
+                        draft.trim() &&
+                        !starters.some((s) => s.prompt === draft)
+                      ) {
+                        setError(
+                          'Your draft is still here. Clear it first to try a different example.',
+                        )
+                        input.current?.focus()
+                        return
+                      }
+                      void submit(item)
+                    }}
+                  >
+                    <span>
+                      <span className="planner-eyebrow">{item.domain}</span>
+                      {item.prompt}
+                    </span>
+                    <ArrowRight size={16} className="shrink-0" aria-hidden />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {prompt && !loginRequest ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -507,7 +705,7 @@ export function DashboardPlanner() {
               }}
             >
               <label htmlFor="idea" className="mt-6 block text-xl font-bold">
-                {prompt}
+                {last ? prompt : 'Or enter your own KPI'}
               </label>
               {!last && ai && (
                 <p className="mt-2">
@@ -579,7 +777,7 @@ export function DashboardPlanner() {
                     : ai
                       ? login
                         ? 'Send to AI'
-                        : 'Sign in with UsageTap'
+                        : 'Sign in to continue'
                       : 'Continue'}
                   <ArrowRight size={16} />
                 </button>
@@ -616,61 +814,18 @@ export function DashboardPlanner() {
               )}
             </form>
           ) : null}
-          {showLogin && ai && !login && (
-            <iframe
-              ref={frame}
-              title="UsageTap sign-in for AI coaching"
-              className="mt-4 h-[26rem] w-full rounded-xl"
-              src={signup}
-              onLoad={() =>
-                frame.current?.contentWindow?.postMessage(
-                  { type: 'usagetap.customerSignup.requestGateway' },
-                  origin,
-                )
-              }
-            />
-          )}
           {error && (
             <p role="alert" className="mt-3 font-bold">
               {error}
             </p>
           )}
           {storageWarning && <p role="alert">{storageWarning}</p>}
-          {!last ? (
-            <div className="planner-row">
-              <strong>Try a starting point</strong>
-              {starters.map((item) => (
-                <button
-                  className="planner-example"
-                  key={item.id}
-                  aria-pressed={draft === item.prompt}
-                  onClick={() => {
-                    if (
-                      draft.trim() &&
-                      !starters.some((s) => s.prompt === draft)
-                    ) {
-                      setError(
-                        'Your draft is still here. Clear it first to try a different example.',
-                      )
-                      return
-                    }
-                    setExample(item)
-                    setDraft(item.prompt)
-                    setError('')
-                    input.current?.focus()
-                  }}
-                >
-                  <span className="planner-eyebrow">{item.domain}</span>
-                  <span>{item.prompt}</span>
-                </button>
-              ))}
-            </div>
-          ) : (
+          {last && (
             <div className="planner-row flex flex-wrap justify-between gap-3">
               {requested && turns[0].answer !== example.prompt && (
                 <p>
                   Your saved plan is open. To try the {example.domain} example,
-                  download your plan first, then choose Start over.
+                  choose Save and start new.
                 </p>
               )}
               <button
@@ -713,26 +868,21 @@ export function DashboardPlanner() {
                       'Clear this plan and its conversation from this browser?',
                     )
                   ) {
-                    save([])
-                    setDraft(requested ? example.prompt : '')
-                    setRequested(false)
-                    setView('Overview')
-                    setAi(Boolean(signup))
-                    setShowLogin(false)
+                    switchPlan(undefined, true)
                   }
                 }}
               >
-                Start over
+                Delete current plan
               </button>
             </div>
           )}
           <p className="mt-4 text-xs">
-            One conversation is saved in this browser. Download your plan to
-            keep a copy.
+            Plans are saved only in this browser on this device. Download a copy
+            to keep it if you clear browser data.
           </p>
         </section>
         <section
-          className="island-shell min-w-0 rounded-3xl p-5 sm:p-7"
+          className="island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7"
           ref={review}
           tabIndex={-1}
           aria-label="Working plan"
