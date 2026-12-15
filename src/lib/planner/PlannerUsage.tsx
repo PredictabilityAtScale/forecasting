@@ -1,34 +1,66 @@
+import { RefreshCw, X } from 'lucide-react'
+import { Dialog } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import { origin, usageToken } from './gateway'
 import type { Login } from './gateway'
 
 export function PlannerUsage({ login }: { login: Login }) {
-  const [open, setOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const refresh = () => setAttempt((value) => value + 1)
   return (
-    <>
-      <button
-        aria-expanded={open}
-        aria-controls="planner-usage"
-        onClick={() => setOpen(!open)}
-      >
-        {open ? 'Hide AI usage' : 'AI usage'}
-      </button>
-      {open && (
-        <section
-          id="planner-usage"
-          aria-label="AI usage"
-          className="order-last min-w-0 basis-full"
+    <Dialog.Root>
+      <Dialog.Trigger>AI usage</Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fo-planner fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(27rem,calc(100%-2rem))] -translate-1/2 flex-col rounded-2xl border border-(--line) bg-(--foam) px-4 pb-4 shadow-2xl"
         >
-          <UsageWidget
-            key={attempt}
-            login={login}
-            refresh={() => setAttempt(attempt + 1)}
-          />
-        </section>
-      )}
-    </>
+          <div className="flex items-center gap-1 py-2">
+            <Dialog.Title className="mr-auto text-lg font-bold">
+              AI usage
+            </Dialog.Title>
+            <button
+              aria-label="Refresh usage"
+              title="Refresh usage"
+              className="size-10 justify-center rounded-full hover:bg-(--surface)"
+              onClick={refresh}
+            >
+              <RefreshCw size={16} />
+            </button>
+            <Dialog.Close
+              aria-label="Close AI usage"
+              className="size-10 justify-center rounded-full hover:bg-(--surface)"
+            >
+              <X size={20} />
+            </Dialog.Close>
+          </div>
+          <UsageWidget key={attempt} login={login} refresh={refresh} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
+}
+
+function widgetUrl() {
+  const root = document.documentElement
+  const dark = root.classList.contains('dark')
+  const palette = getComputedStyle(root)
+  const params = new URLSearchParams({
+    session_bootstrap: '1',
+    type: 'usage',
+    format: 'compact',
+    theme: dark ? 'dark' : 'light',
+    'currency-decimal-places': '4',
+    'payg-layout': 'plain',
+    showRefreshButton: 'false',
+    'primary-color': palette
+      .getPropertyValue(dark ? '--lagoon-deep' : '--palm')
+      .trim(),
+    background: palette.getPropertyValue('--foam').trim(),
+    'border-color': palette.getPropertyValue('--bg-base').trim(),
+  })
+  return origin + '/embed-api/render?' + params.toString()
 }
 
 function UsageWidget({
@@ -79,13 +111,11 @@ function UsageWidget({
         event.data.height > 0
       ) {
         window.clearTimeout(timeout)
-        setHeight(Math.min(event.data.height + 16, 800))
+        setHeight(Math.min(Math.ceil(event.data.height), 8000))
       }
     }
     window.addEventListener('message', receive)
-    iframe.src =
-      origin +
-      '/embed-api/render?session_bootstrap=1&type=usage&format=detailed'
+    iframe.src = widgetUrl()
     return () => {
       controller.abort()
       window.clearTimeout(timeout)
@@ -94,9 +124,12 @@ function UsageWidget({
   }, [login])
 
   return (
-    <div className="ml-auto max-w-xl">
+    <div className="overflow-y-auto rounded-xl">
       {error ? (
-        <p role="alert">{error}</p>
+        <>
+          <p role="alert">{error}</p>
+          <button onClick={refresh}>Retry</button>
+        </>
       ) : (
         <>
           {!height && <p role="status">Loading AI usage…</p>}
@@ -104,13 +137,10 @@ function UsageWidget({
             ref={frame}
             title="UsageTap AI usage"
             referrerPolicy="no-referrer"
-            className="w-full border-0"
+            className="block w-full border-0"
             height={height}
           />
         </>
-      )}
-      {(error || height > 0) && (
-        <button onClick={refresh}>{error ? 'Retry' : 'Refresh usage'}</button>
       )}
     </div>
   )

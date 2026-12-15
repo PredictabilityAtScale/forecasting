@@ -240,7 +240,15 @@ test('only the hosted usage frame receives the separate embed session', async ()
   render(<PlannerUsage login={login} />)
   fireEvent.click(screen.getByText('AI usage'))
   const frame = screen.getByTitle<HTMLIFrameElement>('UsageTap AI usage')
-  expect(frame.src).toContain('session_bootstrap=1&type=usage')
+  expect(screen.getByRole('dialog', { name: 'AI usage' }).contains(frame)).toBe(
+    true,
+  )
+  const params = new URL(frame.src).searchParams
+  expect(params.get('session_bootstrap')).toBe('1')
+  expect(params.get('type')).toBe('usage')
+  expect(params.get('format')).toBe('compact')
+  expect(params.get('payg-layout')).toBe('plain')
+  expect(params.get('currency-decimal-places')).toBe('4')
   expect(frame.src).not.toContain(login.token)
   const source = frame.contentWindow!
   const send = vi.spyOn(source, 'postMessage')
@@ -278,7 +286,7 @@ test('only the hosted usage frame receives the separate embed session', async ()
     }),
   )
   expect(Number(frame.height)).toBeGreaterThanOrEqual(320)
-  fireEvent.click(screen.getByText('Refresh usage'))
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh usage' }))
   const next = screen.getByTitle<HTMLIFrameElement>('UsageTap AI usage')
   expect(next).not.toBe(frame)
   fireEvent(
@@ -291,6 +299,11 @@ test('only the hosted usage frame receives the separate embed session', async ()
   )
   fireEvent.click(screen.getByText('Retry'))
   expect(screen.getByText('Loading AI usage…')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Close AI usage' }))
+  expect(screen.queryByTitle('UsageTap AI usage')).toBeNull()
+  fireEvent.click(screen.getByText('AI usage'))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 test('save and start new keeps both conversations across switches and reloads', () => {

@@ -20,7 +20,7 @@ Planner defaults to the Golden Coaching extension’s public UsageTap signup ID.
 
 Set `VITE_PLANNER_USAGETAP_ORG_ID` only to override the public organization ID. Set it to an empty string for a guided-only build. Never put a secret or API key in this variable. Rebuild after changing it.
 
-After signing in, open **AI usage** in the planner header to see UsageTap’s usage panel. Choose **Refresh usage** to check the balance after a coaching reply. Opening or refreshing the panel requests a separate short-lived widget session through `renew_embed`. Neither action sends a coaching message.
+After signing in, open **AI usage** in the planner header to see UsageTap’s compact usage popup. Choose **Refresh usage** to check the balance after a coaching reply. Opening or refreshing the popup requests a separate short-lived widget session through `renew_embed`. Neither action sends a coaching message.
 
 With the ID configured, AI is the default. The hosted iframe handles sign-in. By default the login lasts only on the current page. Choose **Remember me for 7 days** on a trusted device to keep the login in a secure, host-only HttpOnly cookie until its original expiry. The site exchanges it for short-lived credentials on the server. Only a session identifier and expiry are saved alongside other browser data. Sign out clears access on this site and keeps saved plans. The extension and website sign in separately.
 
