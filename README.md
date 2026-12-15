@@ -22,7 +22,9 @@ Set `VITE_PLANNER_USAGETAP_ORG_ID` only to override the public organization ID. 
 
 After signing in, open **AI usage** in the planner header to see UsageTap’s usage panel. Choose **Refresh usage** to check the balance after a coaching reply. Opening or refreshing the panel requests a separate short-lived widget session through `renew_embed`. Neither action sends a coaching message.
 
-With the ID configured, AI is the default. The hosted iframe handles sign-in. The page keeps credentials in memory, exchanges the login for a short-lived gateway credential and sends the current plan, prompt, answer and up to four recent AI exchanges on explicit submission. Confirm attribution and charges with a test account before launch. Tests use mocked responses.
+With the ID configured, AI is the default. The hosted iframe handles sign-in. By default the login lasts only on the current page. Choose **Remember me for 7 days** on a trusted device to keep the login in a secure, host-only HttpOnly cookie until its original expiry. The site exchanges it for short-lived credentials on the server. Only a session identifier and expiry are saved alongside other browser data. Sign out clears access on this site and keeps saved plans. The extension and website sign in separately.
+
+The planner sends the current plan, prompt, answer and up to four recent AI exchanges on explicit submission. Confirm attribution and charges with a test account before launch. Tests use mocked responses.
 
 The standalone planning engine in `src/lib/planner/engine.mjs` is a local port. It has no runtime dependency on the extension. Keep coaching changes aligned with Golden Insights. With Node 22.18 or later, edit the PromptOpsKit source in `prompts/planner.md` and run `npm run build:planner` to regenerate the offline request template. Keep it with the source. Run `node --experimental-strip-types scripts/check-planner-parity.mjs <path-to-golden-insights>` to compare the AI prompt, model settings and strict response schema and run the extension’s planner scenarios against the web engine. Run `npm test` for the website login and conversation flow.
 

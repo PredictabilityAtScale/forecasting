@@ -1,16 +1,57 @@
 import { aiTurn, PlannerReplyError } from './engine.mjs'
 import plannerRequest from './planner-request.json' with { type: 'json' }
+import { endpoint, organization as id, plannerSession, week } from './remember'
 
-// Public signup identifier shared with the Golden Coaching extension.
-const id =
-  import.meta.env.VITE_PLANNER_USAGETAP_ORG_ID?.trim() ??
-  'bc29c8b5-18cd-41b9-93d1-91cd89206ed7'
-const endpoint = 'https://api.usagetap.com/v1/customer-signup/' + id
 export const origin = 'https://usagetap.com'
 export const signup = /^[a-zA-Z0-9_-]{1,100}$/.test(id)
   ? origin + '/signup/embed/' + id
   : ''
-export type Login = { token: string; expires_at: string }
+type DirectLogin = { token: string; expires_at: string }
+type Remembered = { sessionId: string; expires_at: string }
+export type Login = DirectLogin | Remembered
+export const markerKey = 'focusedobjective.planner.session.' + id
+
+// Only a non-authorizing tab identifier and expiry are visible to page scripts.
+export function restoreLogin(): Remembered | null {
+  if (!signup) return null
+  try {
+    const saved = JSON.parse(localStorage.getItem(markerKey) ?? 'null')
+    if (!saved) return null
+    const remaining = Date.parse(saved.expires_at) - Date.now()
+    if (
+      typeof saved.sessionId === 'string' &&
+      /^[0-9a-f-]{36}$/.test(saved.sessionId) &&
+      remaining > 0 &&
+      remaining <= week + 60000
+    )
+      return { sessionId: saved.sessionId, expires_at: saved.expires_at }
+    localStorage.removeItem(markerKey)
+  } catch {
+    /* Storage may be disabled. */
+  }
+  return null
+}
+
+export async function rememberLogin(login: DirectLogin): Promise<Remembered> {
+  const result = await plannerSession({
+    data: { action: 'remember', ...login },
+  })
+  if (!result.sessionId || !result.expires_at)
+    throw new Error('Could not remember login')
+  const marker = { sessionId: result.sessionId, expires_at: result.expires_at }
+  localStorage.setItem(markerKey, JSON.stringify(marker))
+  return marker
+}
+
+export function forgetLogin(login: Login) {
+  if ('sessionId' in login && restoreLogin()?.sessionId === login.sessionId) {
+    try {
+      localStorage.removeItem(markerKey)
+    } catch {
+      /* Storage unavailable. */
+    }
+  }
+}
 
 // Check only after an explicit sign-in request. An unapproved frame would
 // otherwise be blocked by frame-ancestors without a usable error in the UI.
@@ -36,7 +77,7 @@ export async function signupAvailable(parent: string, signal: AbortSignal) {
 export function readLogin(
   event: MessageEvent,
   source: Window | null,
-): Login | null {
+): DirectLogin | null {
   if (
     !source ||
     event.source !== source ||
@@ -48,33 +89,49 @@ export function readLogin(
   if (
     typeof login?.token !== 'string' ||
     !/^[\w-]{43}$/.test(login.token) ||
-    !(Date.parse(login.expires_at) > Date.now())
+    !(Date.parse(login.expires_at) > Date.now()) ||
+    Date.parse(login.expires_at) > Date.now() + week + 60000
   )
     return null
   return { token: login.token, expires_at: login.expires_at }
 }
 
-async function account(login: Login, action: string, signal: AbortSignal) {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    signal,
-    redirect: 'error',
-    cache: 'no-store',
-    credentials: 'omit',
-    headers: {
-      Accept: 'application/vnd.usagetap.v1+json',
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ action, token: login.token }),
-  })
-  if (response.status === 401 || response.status === 404)
+async function account(
+  login: Login,
+  action: 'renew_gateway' | 'renew_embed' | 'sign_out_gateway',
+  signal: AbortSignal,
+) {
+  let response: Response
+  if ('sessionId' in login) {
+    const result = await plannerSession({
+      data: { action, sessionId: login.sessionId },
+      signal,
+    })
+    response = Response.json({ data: result.access }, { status: result.status })
+  } else
+    response = await fetch(endpoint, {
+      method: 'POST',
+      signal,
+      redirect: 'error',
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: {
+        Accept: 'application/vnd.usagetap.v1+json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action, token: login.token }),
+    })
+  if (response.status === 401 || response.status === 404) {
+    forgetLogin(login)
     throw new Error('Session expired. Sign in again.')
+  }
   if (!response.ok)
     throw new Error('Could not reach your AI account. Please retry.')
   return response
 }
 
 export async function signOut(login: Login) {
+  forgetLogin(login)
   await account(login, 'sign_out_gateway', AbortSignal.timeout(15000))
 }
 

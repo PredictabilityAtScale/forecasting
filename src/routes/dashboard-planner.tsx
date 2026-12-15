@@ -20,9 +20,13 @@ import {
 } from '#/lib/planner/engine.mjs'
 import {
   ask,
+  forgetLogin,
+  markerKey,
   origin,
   plannerErrors,
   readLogin,
+  rememberLogin,
+  restoreLogin,
   signOut,
   signup,
   signupAvailable,
@@ -157,6 +161,7 @@ export function DashboardPlanner() {
   const [requested, setRequested] = useState(false)
   const [ai, setAi] = useState(Boolean(signup))
   const [login, setLogin] = useState<Login | null>(null)
+  const remember = useRef<HTMLInputElement>(null)
   const [loginRequest, setLoginRequest] = useState<{
     resume?: (session: Login) => void
   } | null>(null)
@@ -278,15 +283,58 @@ export function DashboardPlanner() {
     return () => pending.current?.abort()
   }, [])
   useEffect(() => {
+    setLogin(restoreLogin())
+    function changed(event: StorageEvent) {
+      if (event.key !== markerKey && event.key !== null) return
+      const saved = restoreLogin()
+      setLogin((current) =>
+        current &&
+        'sessionId' in current &&
+        current.sessionId !== saved?.sessionId
+          ? null
+          : current,
+      )
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [])
+  useEffect(() => {
+    if (!login) return
+    const timer = window.setTimeout(
+      () => {
+        forgetLogin(login)
+        setLogin(null)
+      },
+      Date.parse(login.expires_at) - Date.now(),
+    )
+    return () => window.clearTimeout(timer)
+  }, [login])
+  useEffect(() => {
     if (!loginRequest) return
-    function receive(event: MessageEvent) {
+    async function receive(event: MessageEvent) {
       const session = readLogin(event, frame.current?.contentWindow ?? null)
       if (session) {
         window.removeEventListener('message', receive)
-        setLogin(session)
-        setLoginRequest(null)
+        const shouldRemember = remember.current?.checked
+        let active: Login = session
         setError('')
-        loginRequest?.resume?.(session)
+        if (shouldRemember) {
+          setBusy(true)
+          try {
+            active = await rememberLogin(session)
+          } catch {
+            setStorageWarning(
+              'Signed in for this page only. Could not remember this login.',
+            )
+          } finally {
+            setBusy(false)
+          }
+        }
+        if (!frame.current || event.source !== frame.current.contentWindow)
+          return
+        setLogin(active)
+        setLoginRequest(null)
+        loginRequest?.resume?.(active)
       }
     }
     window.addEventListener('message', receive)
@@ -717,7 +765,18 @@ export function DashboardPlanner() {
                   credit.
                 </p>
               )}
+              <label className="my-3 flex items-center gap-2 text-sm">
+                <input
+                  ref={remember}
+                  type="checkbox"
+                  autoComplete="off"
+                  disabled={busy}
+                  className="size-4 accent-teal-800"
+                />
+                Remember me for 7 days
+              </label>
               <button
+                disabled={busy}
                 onClick={() => {
                   setLoginRequest(null)
                 }}

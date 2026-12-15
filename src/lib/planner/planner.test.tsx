@@ -8,9 +8,12 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { PlannerUsage } from './PlannerUsage'
+import { plannerSession } from './remember'
 import { DashboardPlanner } from '../../routes/dashboard-planner'
 import {
   ask,
+  markerKey,
+  restoreLogin,
   plannerErrors,
   readLogin,
   origin,
@@ -26,6 +29,11 @@ import {
 import { starters } from './starters'
 import { getEntryBySlug } from '../../data/articles'
 import SimpleMarkdown from '../../components/SimpleMarkdown'
+
+vi.mock('./remember', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  plannerSession: vi.fn(),
+}))
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => () => ({}),
@@ -139,6 +147,7 @@ test.runIf(Boolean(signup))(
       }),
     )
     expect(await screen.findByText('Send to AI')).toBeTruthy()
+    expect(localStorage.getItem(markerKey)).toBeNull()
     expect(request).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByText('AI usage'))
     expect(screen.getByTitle('UsageTap AI usage')).toBeTruthy()
@@ -149,6 +158,75 @@ test.runIf(Boolean(signup))(
     expect(screen.queryByText('AI usage')).toBeNull()
   },
 )
+
+test.runIf(Boolean(signup))(
+  'remembering survives reopening without saving a bearer and sign out clears it',
+  async () => {
+    const login = {
+      token: 'b'.repeat(43),
+      expires_at: new Date(Date.now() + 600000).toISOString(),
+    }
+    const sessionId = 'b0c9a11d-bda2-456d-8bca-a9c492346749'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          data: { gatewayEnabled: true, origin: window.location.origin },
+        }),
+      ),
+    )
+    vi.mocked(plannerSession)
+      .mockResolvedValueOnce({
+        status: 200,
+        sessionId,
+        expires_at: login.expires_at,
+      })
+      .mockResolvedValueOnce({ status: 200 })
+    const page = render(<DashboardPlanner />)
+    fireEvent.click(screen.getByText('Sign up or sign in for AI'))
+    const frame = await screen.findByTitle<HTMLIFrameElement>(
+      'Login (for AI access)',
+    )
+    const box = screen.getByLabelText<HTMLInputElement>(
+      'Remember me for 7 days',
+    )
+    expect(box.checked).toBe(false)
+    fireEvent.click(box)
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        source: frame.contentWindow,
+        origin,
+        data: { type: 'usagetap.customerSignup.gatewayLogin', login },
+      }),
+    )
+    await screen.findByText('AI usage')
+    expect(restoreLogin()).toEqual({ sessionId, expires_at: login.expires_at })
+    expect(JSON.stringify(localStorage)).not.toContain(login.token)
+    page.unmount()
+    render(<DashboardPlanner />)
+    fireEvent.click(await screen.findByText('Sign out'))
+    await waitFor(() => expect(screen.queryByText('AI usage')).toBeNull())
+    expect(restoreLogin()).toBeNull()
+    expect(plannerSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: { action: 'sign_out_gateway', sessionId },
+      }),
+    )
+  },
+)
+
+test('drops an expired remembered sign-in', () => {
+  localStorage.setItem(
+    markerKey,
+    JSON.stringify({
+      sessionId: crypto.randomUUID(),
+      expires_at: new Date(0).toISOString(),
+    }),
+  )
+  expect(restoreLogin()).toBeNull()
+  expect(localStorage.getItem(markerKey)).toBeNull()
+})
 
 test('only the hosted usage frame receives the separate embed session', async () => {
   const expires_at = new Date(Date.now() + 60000).toISOString()
