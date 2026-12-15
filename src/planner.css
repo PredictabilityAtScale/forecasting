@@ -28,21 +28,22 @@
 .fo-planner textarea {
   width: 100%;
   resize: vertical;
-  padding: 1rem;
+  padding: 0.65rem;
   border: 1px solid var(--line);
   background: var(--surface-strong);
-  border-radius: 1rem;
-  margin: 1rem 0;
+  border-radius: 0.6rem;
+  display: block;
+  margin: 0.75rem 0;
 }
 .fo-planner :focus-visible {
   outline: 3px solid var(--lagoon-deep);
   outline-offset: 3px;
 }
 .fo-planner .planner-primary {
-  border-radius: 999px;
+  border-radius: 0.55rem;
   background: #17615c;
   color: #fff;
-  padding: 0.75rem 1.4rem;
+  padding: 0.5rem 1rem;
 }
 .fo-planner .planner-eyebrow {
   display: flex;
@@ -109,6 +110,7 @@
   border-radius: 1rem 1rem 0 1rem;
   padding: 0.75rem 1rem;
 }
+.fo-planner .planner-heading,
 .fo-planner > div > section {
   scroll-margin-top: 6rem;
   overflow-wrap: anywhere;
@@ -116,7 +118,6 @@
 
 .fo-planner .planner-dialogue {
   max-height: clamp(16rem, 42vh, 28rem);
-  margin-top: 1rem;
   overflow-y: auto;
   scrollbar-width: thin;
   padding-right: 0.4rem;
@@ -188,18 +189,100 @@
 .fo-planner .planner-preview .force-question {
   padding: 0.6rem 0.85rem;
 }
-@media (max-width: 63.999rem) {
-  .fo-planner .planner-preview {
-    padding: 0 1rem;
-    border: 0;
-    box-shadow: none;
-    background: none;
+
+.fo-planner .planner-heading,
+.fo-planner .planner-secondary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+}
+.fo-planner .planner-heading {
+  margin-bottom: 1rem;
+  gap: 0.5rem;
+}
+.fo-planner .planner-heading button {
+  padding: 0.25rem 0.65rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 0.5rem;
+}
+.fo-planner .planner-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem 1.5rem;
+}
+@media (min-width: 720px) {
+  .fo-planner .planner-workspace[data-split='true'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.fo-planner .planner-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+}
+.fo-planner .planner-metrics button {
+  justify-content: center;
+  text-align: center;
+  padding: 0.5rem 0.25rem;
+  border-radius: 0.55rem;
+  color: var(--sea-ink);
+}
+.fo-planner .planner-preview .force-paper {
+  margin: 0.4rem 0 0.75rem;
+  padding: 0.65rem 0.75rem;
+}
+.fo-planner .planner-preview .force-legend {
+  margin: 0 0 0.25rem;
+}
+.fo-planner .planner-preview .force-question div {
+  font-size: 0.82rem;
+}
+.fo-planner .planner-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 0.65rem;
+  margin: 0.65rem 0;
+}
+.fo-planner .planner-cards > details {
+  margin: 0;
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+  border-radius: 0.65rem;
+  padding: 0.75rem;
+  font-size: 0.9rem;
+}
+.fo-planner .planner-takeaways > summary,
+.fo-planner .planner-cards summary {
+  color: var(--sea-ink);
+}
+.fo-planner .planner-cards p {
+  margin-top: 0.35rem;
+}
+.fo-planner .planner-secondary details[open] {
+  width: 100%;
+}
+.fo-planner .planner-saved details {
+  margin-top: 0.8rem;
+}
+@media (width < 720px) {
   .fo-planner .planner-preview > :first-child,
-  .fo-planner .planner-preview > :nth-child(2) {
-    display: none;
-  }
+  .fo-planner .planner-preview > :nth-child(2),
   .fo-planner .planner-preview:not(:has(> :nth-child(3))) {
     display: none;
+  }
+  .fo-planner .planner-workspace {
+    row-gap: 0.45rem;
+  }
+}
+@media (width < 390px) {
+  .fo-planner .planner-heading h1 {
+    flex-basis: 100%;
+  }
+  .fo-planner .planner-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

@@ -1,3 +1,9 @@
+import {
+  currentDefinitions,
+  historyEntries,
+  replacements,
+  titleKey,
+} from './definitions.mjs'
 import plannerRequest from './planner-request.json' with { type: 'json' }
 
 import { starters } from './starters.ts'
@@ -70,6 +76,21 @@ function suggest(topic) {
       cost: 'A quick duplicate and a long wait can end the same way. Check older closures alongside the age of open PRs.',
       goalIdea:
         'Compare complete weeks by first ready date. Look for a higher on-time share without more late abandonments.',
+    }
+  }
+  if (
+    /\bmerged (?:prs?|pull requests?)\b/i.test(topic) &&
+    !/\b(time|median|average|rate|share|percent|duration)\b|%/i.test(topic)
+  ) {
+    return {
+      measure: 'Merged pull requests',
+      why: 'Count merges over comparable periods. Smaller changes can raise the count without delivering more value.',
+      counter: 'Share of merges reverted within seven days',
+      cost: 'More merges could mean more changes to undo. Compare only merges with a full week of follow-up and check why each was reverted.',
+      preparation:
+        'One row per merged pull request with its merge date, any linked revert and the reason for it. Check a sample for partial reverts.',
+      goalIdea:
+        'Check whether more merges coincide with a higher share of reverts. Ask what improved for users.',
     }
   }
   const match = ideas.find(([pattern]) => pattern.test(topic))
@@ -288,8 +309,49 @@ const planKeys = Object.keys(fields).filter((key) =>
   fields[key].type.includes('string'),
 )
 
+// Older saved turns only kept the pair that was in focus. Recover distinct
+// signals from this conversation without changing its snapshots or undo history.
+export function workingPlan(turns) {
+  const plan = turns.at(-1)?.plan ?? {}
+  if (!plan.measure || !plan.counter) return plan
+  const earlier = new Map()
+  for (const turn of turns) {
+    for (const name of turn.retired || []) earlier.delete(titleKey(name))
+    for (const kind of ['measure', 'counter']) {
+      const name = turn.plan[kind]
+      if (!name) continue
+      const why = kind === 'measure' ? turn.plan.why : turn.plan.cost
+      earlier.set(titleKey(name), { kind, name, why })
+    }
+  }
+  const primary = new Set([titleKey(plan.measure), titleKey(plan.counter)])
+  const items = (plan.takeaways || []).filter(
+    (item) => item.kind === 'trap' || !primary.has(titleKey(item.name)),
+  )
+  for (const name of primary) earlier.delete(name)
+  for (const item of items) earlier.delete(titleKey(item.name))
+  for (const { kind, name, why } of earlier.values()) {
+    const harm = kind === 'counter'
+    items.push({
+      kind,
+      name,
+      why: why || 'An earlier suggestion from this conversation.',
+      check: harm
+        ? 'Compare this check with the main KPI for the same groups and time periods.'
+        : 'Compare this measure with the main KPI and look for groups where the trends differ.',
+      question: harm
+        ? 'Would we still act if this got worse while the KPI improved?'
+        : 'Would this measure point us toward a different decision?',
+    })
+  }
+  return currentDefinitions(
+    items.length || plan.takeaways ? { ...plan, takeaways: items } : plan,
+    turns,
+  )
+}
+
 export function plannerContext(turns, prompt, message) {
-  const last = turns.at(-1)?.plan ?? {}
+  const last = workingPlan(turns)
   const plan = Object.fromEntries(
     planKeys.filter((key) => last[key]).map((key) => [key, last[key]]),
   )
@@ -308,7 +370,6 @@ const groups = {
   measure: 'Supporting measures',
   counter: 'Additional countermeasures',
 }
-const titleKey = (title) => title.trim().replace(/\s+/g, ' ').toLowerCase()
 const valid = (v) =>
   typeof v === 'string' &&
   v.trim() &&
@@ -542,17 +603,44 @@ export function aiTurn(text, context, finish) {
       throw new PlannerReplyError('Invalid plan field “' + key + '”.')
     plan[key] = draft[key].trim()
   }
+  // Null or omitted fields inherit the saved values. Only the merged pair must be complete.
   const pair = ['measure', 'why', 'counter', 'cost']
-  for (const source of [draft, plan]) {
-    if (pair.some((k) => source[k]) && !pair.every((k) => source[k]))
-      throw new PlannerReplyError(
-        'The KPI and countermeasure were missing ' +
-          pair.filter((k) => !source[k]).join(', ') +
-          '.',
+  const missing = pair.filter((key) => !valid(plan[key]))
+  if (missing.length && pair.some((key) => plan[key] != null))
+    throw new PlannerReplyError(
+      'The KPI and countermeasure were missing ' + missing.join(', ') + '.',
+    )
+  plan.topic ||= previous.topic || recent[0]?.answer || message
+  const turn = {
+    ai: true,
+    question,
+    answer: message,
+    reply,
+    nextQuestion,
+    plan,
+  }
+  const edits = draft.supersedes ?? []
+  if (
+    !Array.isArray(edits) ||
+    edits.some((edit) => !valid(edit?.from) || !valid(edit?.to))
+  )
+    throw new PlannerReplyError('The definition changes were malformed.')
+  const changes = replacements(previous, plan, edits)
+  if (changes.length) {
+    turn.replacements = changes
+    const removed = new Set(changes.map((change) => titleKey(change.from)))
+    if (plan.takeaways)
+      plan.takeaways = plan.takeaways.filter(
+        (item) => !removed.has(titleKey(item.name)),
       )
   }
-  plan.topic ||= previous.topic || recent[0]?.answer || message
-  return { ai: true, question, answer: message, reply, nextQuestion, plan }
+  const retired = [
+    ...(draft.removeTakeaways || []),
+    ...changes.map((change) => change.from),
+  ]
+  if (retired.length) turn.retired = retired
+  turn.plan = workingPlan([{ plan: previous }, turn])
+  return turn
 }
 
 export function planEntries(p) {
@@ -583,9 +671,10 @@ export function planEntries(p) {
     [
       'Dashboard layout',
       p.layout ||
-        'Show the KPI and countermeasure side by side with dates and sample sizes. Check the same population and allow delayed outcomes to mature. Keep a manual check visible when no series exists.',
+        'Start with the KPI and its main countermeasure. Group supporting measures and other costs below them. Show matching dates, groups and sample sizes. Put each trap beside the result it could distort, with a manual check for missing evidence.',
     ],
   ]
+  entries.push(...historyEntries(p))
   return entries
 }
 

@@ -1,4 +1,6 @@
 // Kept identical in Golden Insights and Dashboard Planner. No measured data is used.
+import { imageButton } from './balance-image.mjs'
+
 const patterns = [
   [
     'Together',
@@ -82,7 +84,7 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
     })
   }
   if (sketch) {
-    root.append(forceSketch(plan, dimensions, discuss))
+    root.append(forceSketch(plan, dimensions, discuss, sketch === 'preview'))
     return
   }
   const panel = node('div', '', 'metric-balance')
@@ -158,6 +160,7 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
   ]) {
     const current = dimensions[kind]
     const seen = new Set(current.map(signature))
+    for (const { from } of plan.superseded || []) seen.add(signature(from))
     const unique = (name) => {
       const id = signature(name)
       if (seen.has(id)) return false
@@ -219,7 +222,7 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
   update()
 }
 // The labels and spokes are the plan's actual choices. Length encodes no score.
-function forceSketch(plan, dimensions, discuss) {
+function forceSketch(plan, dimensions, discuss, preview) {
   const paper = node('div', '', 'force-paper')
   const heading = node('div', '', 'force-heading')
   heading.append(node('span', 'Balance'), ' competing forces')
@@ -251,10 +254,9 @@ function forceSketch(plan, dimensions, discuss) {
   diagram.append(ropes, hub)
   const key = node('div', '', 'force-key')
   key.append(
-    node('span', 'Inner ring · A little give is expected.', 'expected'),
-    node('span', 'Outer ring · We may be pulling too hard.', 'beyond'),
+    node('span', 'Inner · Expected give', 'expected'),
+    node('span', 'Outer · Possible strain', 'beyond'),
   )
-  if (plan.limit) key.append(node('strong', 'Reconsider if — ' + plan.limit))
   const question = node('div', '', 'force-question')
   question.setAttribute('aria-live', 'polite')
   const ask = node('button', 'Discuss this question →', 'force-ask')
@@ -277,7 +279,11 @@ function forceSketch(plan, dimensions, discuss) {
         ? 'If we pull harder here, what might give elsewhere?'
         : 'What would we notice first if this started to slip?')
     question.replaceChildren(node('small', name), node('strong', prompt))
-    const check = takeaway?.check || (kind === 'measure' ? plan.why : plan.cost)
+    const check = takeaway
+      ? [takeaway.why, takeaway.check].filter(Boolean).join(' ')
+      : kind === 'measure'
+        ? plan.why
+        : plan.cost
     if (check) question.append(node('div', check))
     ask.onclick = () =>
       discuss(
@@ -288,7 +294,8 @@ function forceSketch(plan, dimensions, discuss) {
           ' What early warning could we test?',
       )
   }
-  for (const [kind, items] of Object.entries(dimensions)) {
+  for (const [kind, names] of Object.entries(dimensions)) {
+    const items = preview ? names.slice(0, 3) : names
     const left = kind === 'measure'
     const column = node('div', '', 'force-column ' + kind)
     const side = left ? 1 : -1
@@ -330,13 +337,31 @@ function forceSketch(plan, dimensions, discuss) {
     diagram.append(column)
   }
   const legend = node('div', '', 'force-legend')
-  legend.append(node('span', 'Measures'), node('span', 'Countermeasures'))
-  paper.append(heading, caption, legend, diagram, key, question)
+  for (const [kind, label] of [
+    ['measure', 'Measures'],
+    ['counter', 'Countermeasures'],
+  ]) {
+    const count = dimensions[kind].length
+    legend.append(node('span', label + (count > 1 ? ' (' + count + ')' : '')))
+  }
+  if (!preview) {
+    const header = node('div', '', 'force-header')
+    header.append(heading, key, imageButton(paper))
+    paper.append(header, caption)
+  }
+  paper.append(legend, diagram)
+  if (preview && Object.values(dimensions).some((items) => items.length > 3))
+    paper.append(
+      node('small', 'Open the full diagram to see all signals.', 'force-more'),
+    )
+  if (!preview && plan.limit)
+    paper.append(node('strong', 'Reconsider if — ' + plan.limit, 'force-limit'))
+  paper.append(question)
   if (discuss) paper.append(ask)
   select(all[0])
   const traps =
     plan.takeaways?.filter((t) => t.kind === 'trap' && t.question) || []
-  if (traps.length) {
+  if (!preview && traps.length) {
     const checks = node('div', '', 'force-checks')
     checks.append(node('strong', 'What could fool us?'))
     for (const t of traps) {

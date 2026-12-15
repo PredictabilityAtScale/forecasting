@@ -1,5 +1,5 @@
 import { aiTurn, PlannerReplyError } from './engine.mjs'
-import plannerRequest from './planner-request.json'
+import plannerRequest from './planner-request.json' with { type: 'json' }
 
 // Public signup identifier shared with the Golden Coaching extension.
 const id =
@@ -78,6 +78,53 @@ export async function signOut(login: Login) {
   await account(login, 'sign_out_gateway', AbortSignal.timeout(15000))
 }
 
+export async function usageToken(login: Login, signal: AbortSignal) {
+  const response = await account(login, 'renew_embed', signal)
+  const { data } = await response.json()
+  if (
+    typeof data?.token !== 'string' ||
+    !data.token ||
+    !(Date.parse(data.expires_at) > Date.now())
+  )
+    throw new Error('Invalid usage session.')
+  return data.token as string
+}
+
+const errorKey = 'focusedobjective.planner.errors'
+type Diagnostics = { status: number; finish?: string; tokens?: number }
+
+export function plannerErrors(): string[] {
+  try {
+    const rows = JSON.parse(sessionStorage.getItem(errorKey) ?? '[]')
+    if (Array.isArray(rows))
+      return rows.filter((row) => typeof row === 'string').slice(0, 10)
+  } catch {
+    // Browser storage may be disabled.
+  }
+  return []
+}
+
+// Only allowlisted response metadata and fixed local validation messages.
+function recordError(details: Diagnostics, reason: string) {
+  console.warn('[Planner]', details, reason)
+  const label = [
+    new Date().toISOString(),
+    'HTTP ' + details.status,
+    details.finish && 'finish ' + details.finish,
+    details.tokens !== undefined && details.tokens + ' output tokens',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  try {
+    sessionStorage.setItem(
+      errorKey,
+      JSON.stringify([label + ' — ' + reason, ...plannerErrors()].slice(0, 10)),
+    )
+  } catch {
+    // A failed diagnostic write must not interfere with a reply.
+  }
+}
+
 export async function ask(login: Login, context: string, signal: AbortSignal) {
   const renewal = await account(
     login,
@@ -110,7 +157,7 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       }),
     },
   )
-  const diagnostics: { status: number; finish?: string; tokens?: number } = {
+  const diagnostics: Diagnostics = {
     status: response.status,
   }
   try {
@@ -143,8 +190,7 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       throw new PlannerReplyError('The AI coach did not return a response.')
     const turn = aiTurn(text, context, diagnostics.finish)
     if (turn.textOnly)
-      console.warn(
-        '[Planner]',
+      recordError(
         diagnostics,
         'Text reply received instead of JSON. Plan unchanged.',
       )
@@ -156,7 +202,7 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       error instanceof PlannerReplyError
         ? error.message
         : 'The AI service returned a malformed response.'
-    console.warn('[Planner]', diagnostics, reason)
+    recordError(diagnostics, reason)
     throw new Error(reason + ' Your draft is unchanged.')
   }
 }

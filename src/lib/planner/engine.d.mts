@@ -6,6 +6,9 @@ export type Takeaway = {
   question: string
 }
 export type Plan = {
+  superseded?: Array<{ from: string; to: string }>
+  clarify?: boolean
+  outcome?: string
   topic?: string
   decision?: string
   measure?: string
@@ -22,6 +25,8 @@ export type Plan = {
 export type Turn = {
   ai: boolean
   textOnly?: boolean
+  replacements?: Array<{ from: string; to: string }>
+  retired?: string[]
   field?: string
   followUp?: string
   question: string
@@ -31,6 +36,7 @@ export type Turn = {
   plan: Plan
 }
 export const plannerInstructions: string
+export function workingPlan(turns: Turn[]): Plan
 export function plannerContext(
   turns: Turn[],
   prompt: string,

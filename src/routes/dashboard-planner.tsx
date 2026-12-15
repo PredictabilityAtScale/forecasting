@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
-  Compass,
   Download,
   MessageCircle,
   LoaderCircle,
@@ -17,10 +16,12 @@ import {
   planMarkdown,
   plannerContext,
   question,
+  workingPlan,
 } from '#/lib/planner/engine.mjs'
 import {
   ask,
   origin,
+  plannerErrors,
   readLogin,
   signOut,
   signup,
@@ -34,6 +35,7 @@ import {
 } from '#/lib/planner/starters'
 import type { Turn, Plan, Takeaway } from '#/lib/planner/engine.mjs'
 import type { Login } from '#/lib/planner/gateway'
+import { PlannerUsage } from '#/lib/planner/PlannerUsage'
 import { showBalance } from '#/lib/planner/balance.mjs'
 import '#/lib/planner/balance.css'
 import '../planner.css'
@@ -70,6 +72,40 @@ function download(name: string, text: string) {
   link.download = name + '.md'
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+function completePlan(turn: Turn) {
+  return turn.ai ? !turn.nextQuestion : !turn.followUp && !nextField(turn.plan)
+}
+
+function PlannerErrors() {
+  const [open, setOpen] = useState(false)
+  const rows = open ? plannerErrors() : []
+  return (
+    <details
+      className="mt-3"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open)
+      }}
+    >
+      <summary>Planner errors</summary>
+      <p>
+        Up to 10 recent AI reply issues from this tab. Messages, replies and
+        plan contents are excluded.
+      </p>
+      {rows.length ? (
+        <ol>
+          {rows.map((row, i) => (
+            <li key={i} className="mt-2 text-sm">
+              {row}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>No issues recorded.</p>
+      )}
+    </details>
+  )
 }
 
 function Insight({
@@ -117,7 +153,7 @@ export function DashboardPlanner() {
   const [savedPlans, setSavedPlans] = useState<SavedPlan[]>([])
   const stored = useRef<string | null>(null)
   const [draft, setDraft] = useState('')
-  const [example, setExample] = useState(starters[0])
+  const [example, setExample] = useState(commonMetrics[0])
   const [requested, setRequested] = useState(false)
   const [ai, setAi] = useState(Boolean(signup))
   const [login, setLogin] = useState<Login | null>(null)
@@ -128,11 +164,12 @@ export function DashboardPlanner() {
   const [error, setError] = useState('')
   const [storageWarning, setStorageWarning] = useState('')
   const [view, setView] = useState<(typeof views)[number]>('Overview')
+  const [reviewing, setReviewing] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const pending = useRef<AbortController | null>(null)
   const last = turns.at(-1)
-  const plan: Plan = last?.plan ?? {}
+  const plan: Plan = useMemo(() => workingPlan(turns), [turns])
   const [edit, setEdit] = useState<{ field: string; draft: string }>()
   const [copyStatus, setCopyStatus] = useState('')
   const hasPair = Boolean(plan.measure && plan.counter)
@@ -141,26 +178,51 @@ export function DashboardPlanner() {
   const preview = useRef<HTMLDivElement>(null)
   const balance = useRef<HTMLDivElement>(null)
   const review = useRef<HTMLElement>(null)
-  const chat = useRef<HTMLElement>(null)
+  const heading = useRef<HTMLElement>(null)
   const field = edit?.field ?? last?.followUp ?? nextField(plan)
   const finished =
     !!last && !edit && (ai ? last.ai && !last.nextQuestion : !field)
   const openQuestion = last?.ai
     ? last.nextQuestion
     : question(plan, last?.followUp)
-  function showPlan() {
+  const sample = starters.find(
+    (item) =>
+      item.prompt.toLowerCase() ===
+      (turns[0]?.answer ?? draft.trim()).toLowerCase(),
+  )
+  const illustration = sample ?? commonMetrics[0]
+  const customTopic = !hasPair && !sample ? turns[0]?.answer.trim() : undefined
+  const localSketch = useMemo(
+    () => (customTopic ? answerPlan({}, 'topic', customTopic) : undefined),
+    [customTopic],
+  )
+  const exampleTitle = customTopic || illustration.prompt
+  function jumpToDiagram() {
     review.current?.focus()
     review.current?.scrollIntoView({ block: 'start' })
   }
+  function showPlan() {
+    setView('Overview')
+    setCopyStatus('')
+    setReviewing(true)
+    requestAnimationFrame(() => {
+      review.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'start' })
+    })
+  }
   function returnToChat() {
-    chat.current?.scrollIntoView({ block: 'start' })
-    input.current?.focus({ preventScroll: true })
+    setReviewing(false)
+    setView('Overview')
+    requestAnimationFrame(() => {
+      heading.current?.scrollIntoView({ block: 'start' })
+      input.current?.focus({ preventScroll: true })
+    })
   }
   function revise(key: string) {
     setEdit({ field: key, draft })
     setDraft('')
     setError('')
-    requestAnimationFrame(returnToChat)
+    returnToChat()
   }
   const prompt = edit
     ? question(plan, edit.field)
@@ -202,6 +264,7 @@ export function DashboardPlanner() {
             (item) => item.prompt === history[0].answer,
           )
           if (!starter && original) setExample(original)
+          setReviewing(completePlan(history[history.length - 1]))
           if (starter && history[0].answer !== starter.prompt)
             setRequested(true)
         } else if (starter) setDraft(starter.prompt)
@@ -276,13 +339,14 @@ export function DashboardPlanner() {
     setDraft(!target && requested ? example.prompt : '')
     setExample(
       starters.find((item) => item.prompt === history[0]?.answer) ??
-        (requested && !target ? example : starters[0]),
+        (requested && !target ? example : commonMetrics[0]),
     )
     setRequested(false)
     setView('Overview')
     setAi(Boolean(signup && (!target || history.at(-1)?.ai)))
     setLoginRequest(null)
-    requestAnimationFrame(returnToChat)
+    if (history.length && completePlan(history[history.length - 1])) showPlan()
+    else returnToChat()
   }
   function suggest(text: string) {
     if (busy) return
@@ -302,34 +366,48 @@ export function DashboardPlanner() {
   })
   useEffect(() => {
     if (preview.current && last) {
-      const { measure, why, counter, cost } = hasPair ? last.plan : example
       showBalance(
         preview.current,
-        { measure, why, counter, cost },
+        hasPair ? plan : (localSketch ?? illustration),
         undefined,
         [],
-        true,
+        'preview',
       )
+      const legend = preview.current.querySelector('.force-legend')
+      if (
+        legend?.firstChild &&
+        preview.current.querySelectorAll('.measure button').length === 1
+      )
+        legend.firstChild.textContent = hasPair
+          ? plan.clarify && !plan.outcome
+            ? 'Your focus'
+            : 'Suggested KPI'
+          : 'Example KPI'
+      if (
+        legend?.lastChild &&
+        preview.current.querySelectorAll('.counter button').length === 1
+      )
+        legend.lastChild.textContent = 'Countermeasure'
       for (const kind of ['measure', 'counter']) {
         const selector = '.force-column.' + kind + ' button'
-        const button =
-          preview.current.querySelector<HTMLButtonElement>(selector)
-        if (button) {
-          button.setAttribute('aria-label', 'Preview ' + button.textContent)
-          button.addEventListener('click', () => {
-            if (view === 'Overview')
-              balance.current
-                ?.querySelector<HTMLButtonElement>(selector)
-                ?.click()
+        preview.current
+          .querySelectorAll<HTMLButtonElement>(selector)
+          .forEach((button, index) => {
+            button.setAttribute('aria-label', 'Preview ' + button.textContent)
+            button.addEventListener('click', () => {
+              if (view === 'Overview')
+                balance.current
+                  ?.querySelectorAll<HTMLButtonElement>(selector)
+                  [index]?.click()
+            })
           })
-        }
       }
     }
     if (!balance.current) return
     if (last && hasPair) {
       showBalance(
         balance.current,
-        last.plan,
+        plan,
         ai ? (text) => discussPattern.current(text) : undefined,
         turns,
         view === 'Overview',
@@ -337,18 +415,18 @@ export function DashboardPlanner() {
     } else {
       showBalance(
         balance.current,
-        {
-          measure: example.measure,
-          why: example.why,
-          counter: example.counter,
-          cost: example.cost,
+        localSketch ?? {
+          measure: illustration.measure,
+          why: illustration.why,
+          counter: illustration.counter,
+          cost: illustration.cost,
           takeaways: [
             {
               kind: 'trap',
-              name: example.trap,
-              why: example.risk,
-              check: example.check,
-              question: example.question,
+              name: illustration.trap,
+              why: illustration.risk,
+              check: illustration.check,
+              question: illustration.question,
             },
           ],
         },
@@ -357,7 +435,17 @@ export function DashboardPlanner() {
         true,
       )
     }
-  }, [turns, last, ai, view, example, hasPair])
+  }, [
+    turns,
+    last,
+    ai,
+    view,
+    illustration,
+    hasPair,
+    plan,
+    reviewing,
+    localSketch,
+  ])
   useEffect(() => {
     const scroll = () => {
       if (dialogue.current)
@@ -366,7 +454,7 @@ export function DashboardPlanner() {
     scroll()
     window.addEventListener('resize', scroll)
     return () => window.removeEventListener('resize', scroll)
-  }, [last, prompt])
+  }, [last, prompt, reviewing])
 
   async function submit(starter?: (typeof starters)[number], session = login) {
     if (busy || !ready) return
@@ -415,7 +503,7 @@ export function DashboardPlanner() {
           setError(
             last?.ai
               ? 'AI sign-in is unavailable on this site. Your plan is saved in this browser. Try again later.'
-              : 'AI sign-in is unavailable on this site. Choose “Use guided questions” to continue without signing in.',
+              : 'AI sign-in is unavailable on this site. Choose “Use guided questions without AI” to continue without signing in.',
           )
         return
       }
@@ -445,11 +533,8 @@ export function DashboardPlanner() {
       save([...turns, edit && ai ? { ...turn, field: edit.field } : turn])
       setArrived(true)
       setDraft(edit?.draft ?? '')
-      const complete = turn.ai
-        ? !turn.nextQuestion
-        : !turn.followUp && !nextField(turn.plan)
-      if (!last || complete) setView('Overview')
-      requestAnimationFrame(complete ? showPlan : returnToChat)
+      if (completePlan(turn)) showPlan()
+      else returnToChat()
     } catch (e) {
       if (!controller.signal.aborted) {
         const message =
@@ -463,7 +548,13 @@ export function DashboardPlanner() {
     }
   }
   const metricButtons = (items: typeof starters) => (
-    <div className="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2">
+    <div
+      className={
+        items === commonMetrics
+          ? 'planner-metrics'
+          : 'mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2'
+      }
+    >
       {items.map((item) => (
         <button
           className="planner-example"
@@ -480,15 +571,23 @@ export function DashboardPlanner() {
             void submit(item)
           }}
         >
-          <span>
-            <span className="planner-eyebrow">{item.domain}</span>
-            {item.prompt}
-          </span>
-          <ArrowRight size={16} className="shrink-0" aria-hidden />
+          {items === commonMetrics ? (
+            item.prompt
+          ) : (
+            <>
+              <span>
+                <span className="planner-eyebrow">{item.domain}</span>
+                {item.prompt}
+              </span>
+              <ArrowRight size={16} className="shrink-0" aria-hidden />
+            </>
+          )}
         </button>
       ))}
     </div>
   )
+  const trapCount =
+    plan.takeaways?.filter((item) => item.kind === 'trap').length ?? 0
   const entries = planEntries(plan)
   const exportText = planMarkdown(plan, openQuestion)
   const revision = (key: string, label: string) => (
@@ -500,114 +599,33 @@ export function DashboardPlanner() {
     </button>
   )
   return (
-    <main className="fo-planner w-full px-2 py-5 sm:py-8 sm:px-6 lg:px-8">
-      <header className="mb-7">
-        <div className="planner-eyebrow">
-          <Compass size={17} /> Metric tools
-        </div>
-        <h1 className="display-title mt-2 text-4xl font-bold tracking-tight sm:text-5xl">
-          Dashboard Planner
-        </h1>
-        <p className="mt-3 max-w-2xl text-lg">
-          Choose what to measure, spot misleading wins and find out what data
-          you need.
-        </p>
-        <Link
-          to="/articles/$slug"
-          params={{ slug: 'every-improvement-deserves-a-question-about-cost' }}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Read the article · Every improvement deserves a question about cost ↗
-        </Link>
+    <main className="fo-planner mx-auto w-full max-w-7xl px-3 py-4 sm:px-6">
+      <header className="planner-heading" ref={heading}>
+        <h1 className="mr-auto text-xl font-bold">Dashboard Planner</h1>
+        {login && <PlannerUsage login={login} />}
+        {last && (
+          <>
+            <button disabled={busy || !ready} onClick={() => switchPlan()}>
+              Save and start new
+            </button>
+            <button
+              disabled={busy}
+              aria-expanded={reviewing}
+              aria-controls="planner-review"
+              onClick={reviewing ? returnToChat : showPlan}
+            >
+              {reviewing ? 'Back to chat' : 'View plan'}
+            </button>
+          </>
+        )}
       </header>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
+      {storageWarning && <p role="alert">{storageWarning}</p>}
+      <div className="planner-workspace" data-split={!reviewing}>
         <section
-          className="island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7"
-          ref={chat}
+          hidden={reviewing}
+          className="min-w-0"
           aria-label="Planning conversation"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="planner-eyebrow">
-              <MessageCircle size={16} />
-              {ai ? 'AI coach' : 'Guided questions'}
-            </div>
-            {last && (
-              <button disabled={busy} onClick={showPlan}>
-                View plan
-              </button>
-            )}
-            {signup && !last?.ai && !edit && !last?.followUp && (
-              <button
-                disabled={busy}
-                onClick={() => {
-                  setAi(!ai)
-                  setLoginRequest(null)
-                  setError('')
-                }}
-              >
-                {ai ? 'Use guided questions' : 'Use AI coach'}
-              </button>
-            )}
-            {login && (
-              <button
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  try {
-                    await signOut(login)
-                    setLogin(null)
-                  } catch {
-                    setLogin(null)
-                    setError(
-                      'Disconnected locally. Could not confirm session revocation.',
-                    )
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
-              >
-                Sign out
-              </button>
-            )}
-          </div>
-          {(last || savedPlans.length > 0) && (
-            <div className="planner-row flex flex-wrap items-center gap-3">
-              {last && (
-                <button
-                  className="planner-primary"
-                  disabled={busy || !ready}
-                  onClick={() => switchPlan()}
-                >
-                  Save and start new
-                </button>
-              )}
-              {savedPlans.length > 0 && (
-                <details className="min-w-0 grow">
-                  <summary>Saved plans ({savedPlans.length})</summary>
-                  <p>Opening a plan saves your current conversation first.</p>
-                  {savedPlans.map((item, i) => (
-                    <button
-                      className="planner-example"
-                      key={i}
-                      disabled={busy}
-                      onClick={() => switchPlan(item)}
-                    >
-                      <span>
-                        {item.turns[0].answer.slice(0, 100)}
-                        <small className="block">
-                          {new Date(item.savedAt).toLocaleString()} ·{' '}
-                          {item.turns.length}{' '}
-                          {item.turns.length === 1 ? 'message' : 'messages'}
-                        </small>
-                      </span>
-                      <ArrowRight size={16} className="shrink-0" aria-hidden />
-                    </button>
-                  ))}
-                </details>
-              )}
-            </div>
-          )}
           {last && (
             <div
               ref={dialogue}
@@ -626,6 +644,7 @@ export function DashboardPlanner() {
                     </p>
                     <div className="planner-coach">
                       <strong>
+                        <MessageCircle size={15} aria-hidden />
                         {turn.ai ? 'Focused Objective coach' : 'Guided planner'}
                         {latest && arrived && (
                           <span>{finished ? 'Plan ready' : 'New reply'}</span>
@@ -636,7 +655,21 @@ export function DashboardPlanner() {
                       )}
                       {turn.reply && <p>{turn.reply}</p>}
                       {latest ? (
-                        <label htmlFor="idea">{prompt}</label>
+                        <>
+                          {plan.goal ? (
+                            <p>Goal — {plan.goal}</p>
+                          ) : (
+                            !ai &&
+                            field === 'goal' && (
+                              <p>
+                                Goal idea —{' '}
+                                {plan.goalIdea ||
+                                  'Measure a baseline first, then choose a target and date.'}
+                              </p>
+                            )
+                          )}
+                          {prompt && <label htmlFor="idea">{prompt}</label>}
+                        </>
                       ) : (
                         <>
                           <p>{turns[index + 1].question}</p>
@@ -667,7 +700,7 @@ export function DashboardPlanner() {
           </div>
           {finished && (
             <div className="planner-row">
-              <strong>Your draft is ready to review.</strong>
+              <strong>Your plan is ready to review.</strong>
               <div className="flex flex-wrap gap-3">
                 {revision('goal', 'Revise goal')}
                 {revision('limit', 'Revise limit')}
@@ -706,40 +739,18 @@ export function DashboardPlanner() {
             </div>
           )}
           {!last && !loginRequest && (
-            <div className="planner-row">
-              <h2 className="mb-3 text-xl font-bold">{prompt}</h2>
-              {ai && !login && (
-                <div className="mb-4">
-                  <button
-                    className="planner-primary"
-                    disabled={!ready || busy}
-                    onClick={() => void submit()}
-                  >
-                    Login (for AI access) <ArrowRight size={16} />
-                  </button>
-                  <p>
-                    Sign up for a starting allowance of AI credit for planning
-                    and coaching. Each AI message uses credit.
-                  </p>
-                </div>
-              )}
-              <strong>
+            <div>
+              <h2 className="mb-2 text-xl font-bold">
+                <label htmlFor="idea">{prompt}</label>
+              </h2>
+              <p className="text-sm">
                 {ai
                   ? login
-                    ? 'Choose a KPI to send to AI (uses credit)'
-                    : 'Or choose a KPI to send automatically after sign-in'
-                  : 'Choose a KPI to start a guided chat'}
-              </strong>
+                    ? 'Choose a metric to send it to AI now. Uses AI credit.'
+                    : 'Choose a metric to send it to AI after sign-in. Uses AI credit.'
+                  : 'Choose a metric to start guided questions.'}
+              </p>
               {metricButtons(commonMetrics)}
-              <details
-                className="mt-3"
-                open={
-                  domainMetrics.includes(example) && draft === example.prompt
-                }
-              >
-                <summary>More examples by industry</summary>
-                {metricButtons(domainMetrics)}
-              </details>
             </div>
           )}
           {prompt && !loginRequest ? (
@@ -749,16 +760,11 @@ export function DashboardPlanner() {
                 void submit()
               }}
             >
-              {!last && (
-                <label htmlFor="idea" className="mt-4 block font-bold">
-                  Or enter your own KPI
-                </label>
-              )}
               <textarea
                 ref={input}
                 value={draft}
                 id="idea"
-                rows={last ? 2 : 3}
+                rows={2}
                 maxLength={800}
                 disabled={!ready || busy}
                 aria-describedby="planner-keys"
@@ -797,14 +803,23 @@ export function DashboardPlanner() {
                   setDraft(e.target.value)
                 }}
                 placeholder={
-                  last
-                    ? 'Your answer…'
-                    : 'Describe a goal, decision or concern…'
+                  !last
+                    ? 'Or type your own metric…'
+                    : !ai && field === 'support'
+                      ? 'It’s fine to say “not sure”'
+                      : 'Write a reply…'
                 }
               />
-              <div className="flex flex-wrap items-center gap-3">
+              {ai && !login && (
+                <p className="mb-2 text-sm">
+                  Sign up to get a starting allowance of AI credit for dashboard
+                  planning and coaching. Each message you send to AI uses
+                  credit.
+                </p>
+              )}
+              <div className="flex items-center gap-2">
                 <button
-                  className="planner-primary"
+                  className="planner-primary grow justify-center"
                   aria-busy={busy}
                   disabled={
                     !ready || busy || (!(ai && !login) && !draft.trim())
@@ -824,9 +839,8 @@ export function DashboardPlanner() {
                     : ai
                       ? login
                         ? 'Send to AI'
-                        : 'Sign in to continue'
+                        : 'Sign up or sign in for AI'
                       : 'Continue'}
-                  {!busy && <ArrowRight size={16} />}
                 </button>
                 {busy && pending.current && (
                   <button
@@ -844,105 +858,43 @@ export function DashboardPlanner() {
               {error}
             </p>
           )}
-          {storageWarning && <p role="alert">{storageWarning}</p>}
-          {last && (
-            <div className="planner-row flex flex-wrap justify-between gap-3">
-              {requested && turns[0].answer !== example.prompt && (
-                <p>
-                  Your saved plan is open. To try the {example.domain} example,
-                  choose Save and start new.
-                </p>
-              )}
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (edit) {
-                    setDraft(edit.draft)
-                    setEdit(undefined)
+          {!loginRequest && (
+            <>
+              {signup && !last?.ai && !edit && !last?.followUp && (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setAi(!ai)
+                    setLoginRequest(null)
                     setError('')
-                    return
+                  }}
+                >
+                  {ai
+                    ? 'Use guided questions without AI'
+                    : 'Switch to AI Coaching'}
+                </button>
+              )}
+              {!last && (
+                <details
+                  className="mt-3"
+                  open={
+                    domainMetrics.includes(example) && draft === example.prompt
                   }
-                  if (
-                    draft.trim() &&
-                    !window.confirm(
-                      'Replace your unsent draft with the previous answer?',
-                    )
-                  )
-                    return
-                  const prior = turns.slice(0, -1)
-                  save(prior)
-                  if (
-                    last.field &&
-                    (last.ai ||
-                      last.field !==
-                        (prior.at(-1)?.followUp ??
-                          nextField(prior.at(-1)?.plan ?? {})))
-                  )
-                    setEdit({ field: last.field, draft: '' })
-                  setDraft(last.answer)
-                  setView('Overview')
-                }}
-              >
-                <Undo2 size={15} /> {edit ? 'Cancel edit' : 'Undo last answer'}
-              </button>
-              <button
-                disabled={busy}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      'Clear this plan and its conversation from this browser?',
-                    )
-                  ) {
-                    switchPlan(undefined, true)
-                  }
-                }}
-              >
-                Delete current plan
-              </button>
-            </div>
+                >
+                  <summary>More examples by industry</summary>
+                  {metricButtons(domainMetrics)}
+                </details>
+              )}
+            </>
           )}
-          <details className="planner-row">
-            <summary>
-              {ai ? 'AI details & shortcuts' : 'Privacy & shortcuts'}
-            </summary>
-            <p id="planner-keys" className="mt-2 mb-3 text-sm">
-              Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
-              Ctrl+Enter or Shift+Enter for a new line
-            </p>
-            <p>
-              Plans are saved only in this browser. Download a copy before
-              clearing browser data.
-            </p>
-            {ai ? (
-              <>
-                <p>
-                  Each send uses AI credit. UsageTap receives your message,
-                  current question, working plan and up to four recent AI
-                  exchanges. Leave out personal or confidential records.
-                </p>
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-                  {context}
-                </pre>
-              </>
-            ) : (
-              <p>Guided answers stay in this browser. No AI credit needed.</p>
-            )}
-          </details>
         </section>
-        {last && (
-          <aside className="planner-preview island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7">
+        {last && !reviewing && (
+          <aside inert={busy} className="planner-preview min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong>
-                {hasPair ? 'Plan preview' : 'Example · ' + example.domain}
+                {hasPair ? 'Plan preview' : 'Example · ' + exampleTitle}
               </strong>
-              <button
-                onClick={() => {
-                  setView('Overview')
-                  requestAnimationFrame(showPlan)
-                }}
-              >
-                Full diagram ↓
-              </button>
+              <button onClick={jumpToDiagram}>Full diagram ↓</button>
             </div>
             <div ref={preview} />
             {hasPair && (
@@ -951,93 +903,103 @@ export function DashboardPlanner() {
                 {revision('counter', 'Change check')}
               </div>
             )}
-            {plan.goal && <p>Goal — {plan.goal}</p>}
           </aside>
         )}
         <section
-          className={
-            'island-shell min-w-0 rounded-3xl p-3 sm:p-5 xl:p-7' +
-            (last ? ' lg:col-span-2' : '')
-          }
+          id="planner-review"
+          className={last ? 'min-w-0 col-span-full' : 'min-w-0'}
+          inert={busy}
           ref={review}
           tabIndex={-1}
           aria-label="Working plan"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="display-title text-2xl font-bold">
-              {finished
-                ? '✓ Your plan is ready to review'
-                : last
-                  ? 'Your working plan'
-                  : 'Example · ' + example.domain}
-            </h2>
-            {last && (
-              <div className="flex flex-wrap gap-3">
-                <button onClick={returnToChat}>Back to chat</button>
-                <button
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(exportText)
-                      setCopyStatus('Plan copied.')
-                    } catch {
-                      setCopyStatus(
-                        'Copy unavailable. Download the plan instead.',
-                      )
-                    }
-                  }}
-                >
-                  Copy plan
-                </button>
-                <button onClick={() => download('dashboard-plan', exportText)}>
-                  <Download size={16} /> Download plan
-                </button>
-              </div>
-            )}
-          </div>
+          {(reviewing || !last) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className={last ? 'text-xl font-bold' : 'text-sm font-bold'}>
+                {finished
+                  ? '✓ Your plan is ready to review'
+                  : last
+                    ? 'Your working plan'
+                    : 'Example · ' + exampleTitle}
+              </h2>
+              {last && (
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(exportText)
+                        setCopyStatus('Plan copied.')
+                      } catch {
+                        setCopyStatus(
+                          'Copy unavailable. Download the plan instead.',
+                        )
+                      }
+                    }}
+                  >
+                    Copy plan
+                  </button>
+                  <button
+                    onClick={() => download('dashboard-plan', exportText)}
+                  >
+                    <Download size={16} /> Download Markdown
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {!last ? (
             <>
               <div ref={balance} />
               <details className="planner-row">
                 <summary>Example data brief</summary>
-                <p>{example.inputs}</p>
+                <p>{illustration.inputs}</p>
               </details>
             </>
           ) : (
             <>
-              <p role="status">{copyStatus}</p>
-              <p className="mt-3">
-                {openQuestion
-                  ? 'Still to decide — ' + openQuestion
-                  : 'Review your draft, then return to chat to refine it.'}
-              </p>
-              <div className="planner-tabs">
-                {views.map((v) => (
-                  <button
-                    key={v}
-                    aria-pressed={view === v}
-                    onClick={() => setView(v)}
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
+              {reviewing && (
+                <>
+                  <p role="status">{copyStatus}</p>
+                  <p className="mt-3">
+                    {openQuestion
+                      ? 'Still to decide — ' + openQuestion
+                      : 'Review your draft, then return to chat to refine it.'}
+                  </p>
+                  <div className="planner-tabs">
+                    {views.map((v) => (
+                      <button
+                        key={v}
+                        aria-pressed={view === v}
+                        onClick={() => setView(v)}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               {view === 'Overview' && (
                 <>
-                  <p className="text-sm">{plan.decision || plan.topic}</p>
+                  {reviewing && (
+                    <p className="text-sm">{plan.decision || plan.topic}</p>
+                  )}
                   {!hasPair && (
                     <p className="mt-3">
-                      <strong>Example · {example.domain}</strong> — Your sketch
-                      will appear here once you have a measure and a
-                      countermeasure.
+                      <strong>Example · {exampleTitle}</strong> · Illustrative
+                      only
                     </p>
                   )}
                   <div ref={balance} />
                   {!!plan.takeaways?.length && (
-                    <details className="planner-row" open>
+                    <details className="planner-takeaways" open>
                       <summary>
                         Coaching takeaways ({plan.takeaways.length})
+                        {trapCount > 0 &&
+                          ' · ' +
+                            trapCount +
+                            (trapCount === 1 ? ' trap' : ' traps')}
                       </summary>
-                      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                      <div className="planner-cards">
                         {plan.takeaways.map((item) => (
                           <Insight key={item.name} item={item} />
                         ))}
@@ -1177,16 +1139,162 @@ export function DashboardPlanner() {
               ) : null}
             </>
           )}
-          <div className="planner-row">
-            <strong>Want a second opinion?</strong>
-            <p>
-              Work through the measures and trade-offs with Focused Objective.
-              Your plan stays here unless you share it.
-            </p>
-            <Link to="/book">Book a consultation →</Link>
-          </div>
+          {last &&
+            (reviewing ? (
+              <div className="planner-row flex flex-wrap justify-between gap-2">
+                <button onClick={returnToChat}>Return to conversation</button>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Clear this plan and its conversation from this browser?',
+                      )
+                    ) {
+                      switchPlan(undefined, true)
+                    }
+                  }}
+                >
+                  Delete current plan
+                </button>
+              </div>
+            ) : (
+              <button onClick={returnToChat}>↑ Back to conversation</button>
+            ))}
         </section>
       </div>
+      {!reviewing && (
+        <div className="planner-row planner-secondary">
+          {last && (
+            <div className="flex flex-wrap gap-3">
+              {requested && turns[0].answer !== example.prompt && (
+                <p>
+                  Your saved plan is open. To try the {example.domain} example,
+                  choose Save and start new.
+                </p>
+              )}
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (edit) {
+                    setDraft(edit.draft)
+                    setEdit(undefined)
+                    setError('')
+                    return
+                  }
+                  if (
+                    draft.trim() &&
+                    !window.confirm(
+                      'Replace your unsent draft with the previous answer?',
+                    )
+                  )
+                    return
+                  const prior = turns.slice(0, -1)
+                  save(prior)
+                  if (
+                    last.field &&
+                    (last.ai ||
+                      last.field !==
+                        (prior.at(-1)?.followUp ??
+                          nextField(prior.at(-1)?.plan ?? {})))
+                  )
+                    setEdit({ field: last.field, draft: '' })
+                  setDraft(last.answer)
+                  setView('Overview')
+                }}
+              >
+                <Undo2 size={15} /> {edit ? 'Cancel edit' : 'Undo last answer'}
+              </button>
+            </div>
+          )}
+          <details>
+            <summary>
+              {ai ? 'AI details & shortcuts' : 'Privacy & shortcuts'}
+            </summary>
+            <p id="planner-keys" className="mt-2 mb-3 text-sm">
+              Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
+              Ctrl+Enter or Shift+Enter for a new line
+            </p>
+            <p>
+              Plans are saved only in this browser. Download a copy before
+              clearing browser data.
+            </p>
+            {ai ? (
+              <>
+                <p>
+                  Each send uses AI credit. UsageTap receives your message,
+                  current question, working plan and up to four recent AI
+                  exchanges. Leave out personal or confidential records.
+                </p>
+                <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                  {context}
+                </pre>
+                <PlannerErrors />
+              </>
+            ) : (
+              <p>Guided answers stay in this browser. No AI credit needed.</p>
+            )}
+          </details>
+          {login && (
+            <button
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try {
+                  await signOut(login)
+                  setLogin(null)
+                } catch {
+                  setLogin(null)
+                  setError(
+                    'Disconnected locally. Could not confirm session revocation.',
+                  )
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Sign out
+            </button>
+          )}
+        </div>
+      )}
+      <div className="planner-saved">
+        {savedPlans.length > 0 && (
+          <details className="min-w-0 grow">
+            <summary>Saved plans ({savedPlans.length})</summary>
+            <p>Opening a plan saves your current conversation first.</p>
+            {savedPlans.map((item, i) => (
+              <button
+                className="planner-example"
+                key={i}
+                disabled={busy}
+                onClick={() => switchPlan(item)}
+              >
+                <span>
+                  {item.turns[0].answer.slice(0, 100)}
+                  <small className="block">
+                    {new Date(item.savedAt).toLocaleString()} ·{' '}
+                    {item.turns.length}{' '}
+                    {item.turns.length === 1 ? 'message' : 'messages'}
+                  </small>
+                </span>
+                <ArrowRight size={16} className="shrink-0" aria-hidden />
+              </button>
+            ))}
+          </details>
+        )}
+      </div>
+      <footer className="planner-row flex flex-wrap justify-between gap-2">
+        <Link
+          to="/articles/$slug"
+          params={{ slug: 'every-improvement-deserves-a-question-about-cost' }}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Read the article · Every improvement deserves a question about cost ↗
+        </Link>
+        <Link to="/book">Book a consultation →</Link>
+      </footer>
     </main>
   )
 }

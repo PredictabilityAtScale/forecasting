@@ -1,8 +1,22 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { PlannerUsage } from './PlannerUsage'
 import { DashboardPlanner } from '../../routes/dashboard-planner'
-import { ask, readLogin, origin, signup, signupAvailable } from './gateway'
+import {
+  ask,
+  plannerErrors,
+  readLogin,
+  origin,
+  signup,
+  signupAvailable,
+} from './gateway'
 import {
   answerPlan,
   briefMarkdown,
@@ -24,6 +38,7 @@ afterEach(() => {
   cleanup()
   window.history.replaceState({}, '', '/')
   localStorage.clear()
+  sessionStorage.clear()
   vi.unstubAllGlobals()
 })
 
@@ -64,7 +79,8 @@ test('article links stay valid and every starter opens with a matching brief and
 
 test.each(starters)('starts $id with one click in guided mode', (item) => {
   render(<DashboardPlanner />)
-  if (signup) fireEvent.click(screen.getByText('Use guided questions'))
+  if (signup)
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText(item.prompt))
   expect(
     screen.getByRole<HTMLTextAreaElement>('textbox', { name: /What decision/ })
@@ -104,7 +120,7 @@ test.runIf(Boolean(signup))(
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
       'Weekly team throughput',
     )
-    fireEvent.click(screen.getByText('Login (for AI access)'))
+    fireEvent.click(screen.getByText('Sign up or sign in for AI'))
     const frame = await screen.findByTitle<HTMLIFrameElement>(
       'Login (for AI access)',
     )
@@ -124,18 +140,92 @@ test.runIf(Boolean(signup))(
     )
     expect(await screen.findByText('Send to AI')).toBeTruthy()
     expect(request).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByText('AI usage'))
+    expect(screen.getByTitle('UsageTap AI usage')).toBeTruthy()
+    fireEvent.click(screen.getByText('Sign out'))
+    await waitFor(() =>
+      expect(screen.queryByTitle('UsageTap AI usage')).toBeNull(),
+    )
+    expect(screen.queryByText('AI usage')).toBeNull()
   },
 )
 
+test('only the hosted usage frame receives the separate embed session', async () => {
+  const expires_at = new Date(Date.now() + 60000).toISOString()
+  const login = { token: 'a'.repeat(43), expires_at }
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ data: { token: 'usage.only.token', expires_at } }),
+    )
+  vi.stubGlobal('fetch', request)
+  render(<PlannerUsage login={login} />)
+  fireEvent.click(screen.getByText('AI usage'))
+  const frame = screen.getByTitle<HTMLIFrameElement>('UsageTap AI usage')
+  expect(frame.src).toContain('session_bootstrap=1&type=usage')
+  expect(frame.src).not.toContain(login.token)
+  const source = frame.contentWindow!
+  const send = vi.spyOn(source, 'postMessage')
+  const data = { type: 'usagetap:widget-ready' }
+  fireEvent(
+    window,
+    new MessageEvent('message', {
+      source,
+      origin: 'https://other.example',
+      data,
+    }),
+  )
+  fireEvent(
+    window,
+    new MessageEvent('message', { source: window, origin, data }),
+  )
+  expect(request).not.toHaveBeenCalled()
+  fireEvent(window, new MessageEvent('message', { source, origin, data }))
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith(
+      { type: 'usagetap:session', token: 'usage.only.token' },
+      origin,
+    ),
+  )
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+    action: 'renew_embed',
+    token: login.token,
+  })
+  fireEvent(
+    window,
+    new MessageEvent('message', {
+      source,
+      origin,
+      data: { type: 'usagetap:widget-size', height: 320 },
+    }),
+  )
+  expect(Number(frame.height)).toBeGreaterThanOrEqual(320)
+  fireEvent.click(screen.getByText('Refresh usage'))
+  const next = screen.getByTitle<HTMLIFrameElement>('UsageTap AI usage')
+  expect(next).not.toBe(frame)
+  fireEvent(
+    window,
+    new MessageEvent('message', {
+      source: next.contentWindow,
+      origin,
+      data: { type: 'usagetap:widget-error' },
+    }),
+  )
+  fireEvent.click(screen.getByText('Retry'))
+  expect(screen.getByText('Loading AI usage…')).toBeTruthy()
+})
+
 test('save and start new keeps both conversations across switches and reloads', () => {
   const page = render(<DashboardPlanner />)
-  if (signup) fireEvent.click(screen.getByText('Use guided questions'))
+  if (signup)
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText('Weekly team throughput'))
   fireEvent.click(screen.getByText('Save and start new'))
   page.unmount()
   const second = render(<DashboardPlanner />)
   expect(screen.getByText('Saved plans (1)')).toBeTruthy()
-  if (signup) fireEvent.click(screen.getByText('Use guided questions'))
+  if (signup)
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText('Sales win rate'))
   fireEvent.click(screen.getByText('Saved plans (1)'))
   fireEvent.click(
@@ -155,7 +245,8 @@ test('save and start new keeps both conversations across switches and reloads', 
 
 test('a failed save preserves the open plan', () => {
   render(<DashboardPlanner />)
-  if (signup) fireEvent.click(screen.getByText('Use guided questions'))
+  if (signup)
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText('Weekly team throughput'))
   const write = vi
     .spyOn(Storage.prototype, 'setItem')
@@ -175,8 +266,8 @@ test('a failed save preserves the open plan', () => {
 
 test('switching domains preserves custom drafts and an article link preserves saved work', () => {
   const page = render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions'))
-    fireEvent.click(screen.getByText('Use guided questions'))
+  if (screen.queryByText('Use guided questions without AI'))
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Our existing decision' } })
   fireEvent.click(screen.getByText(starters[0].prompt))
@@ -186,6 +277,7 @@ test('switching domains preserves custom drafts and an article link preserves sa
   window.history.replaceState({}, '', '/dashboard-planner?example=sales')
   render(<DashboardPlanner />)
   expect(screen.getByText(/Your saved plan is open/)).toBeTruthy()
+  fireEvent.click(screen.getByText('View plan'))
   expect(
     screen.getByRole('region', { name: 'Working plan' }).textContent,
   ).toContain('Our existing decision')
@@ -193,8 +285,8 @@ test('switching domains preserves custom drafts and an article link preserves sa
 
 test('a training decision produces a usable guided brief with missing feedback visible', () => {
   render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions'))
-    fireEvent.click(screen.getByText('Use guided questions'))
+  if (screen.queryByText('Use guided questions without AI'))
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText('Training application rate'))
   for (const answer of [
     'Revise the exercise',
@@ -218,14 +310,15 @@ test('guided planner works without a dashboard and restores the conversation', (
   const request = vi.fn()
   vi.stubGlobal('fetch', request)
   const page = render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions'))
-    fireEvent.click(screen.getByText('Use guided questions'))
+  if (screen.queryByText('Use guided questions without AI'))
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   fireEvent.click(screen.getByText('Seven-day PR merge rate'))
   expect(
     screen.getByRole('button', {
       name: 'Share of PRs merged within seven days',
     }),
   ).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'View plan' }))
   fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
   expect(screen.getByText('A different mix of work')).toBeTruthy()
   page.unmount()
@@ -235,6 +328,7 @@ test('guided planner works without a dashboard and restores the conversation', (
       name: 'Share of PRs merged within seven days',
     }),
   ).toBeTruthy()
+  fireEvent.click(screen.getByText('View plan'))
   fireEvent.click(screen.getByText('Data brief'))
   expect(screen.getByText('Download data brief')).toBeTruthy()
   expect(
@@ -401,6 +495,7 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
       }),
     )
     await screen.findByRole('textbox', { name: 'What changed?' })
+    fireEvent.click(screen.getByRole('button', { name: 'View plan' }))
     fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
     fireEvent.click(screen.getByText('Discuss in chat'))
     const box = screen.getByRole<HTMLTextAreaElement>('textbox')
@@ -411,9 +506,18 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     fireEvent.change(box, { target: { value: '' } })
     fireEvent.click(screen.getByText('Change KPI'))
     fireEvent.change(box, { target: { value: 'Count verified changes' } })
-    respond({ ...plan, measure: 'Verified changes' }, 'Review a sample.', '')
+    respond(
+      {
+        measure: 'Verified changes',
+        why: 'Count verified outcomes.',
+        counter: null,
+        cost: null,
+      },
+      'Review a sample.',
+      '',
+    )
     fireEvent.click(screen.getByText('Send to AI'))
-    await screen.findByText('Your draft is ready to review.')
+    await screen.findByText('✓ Your plan is ready to review')
     const sent = JSON.parse(
       JSON.parse(request.mock.calls[6][1].body).messages[1].content,
     )
@@ -425,6 +529,8 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     fireEvent.click(screen.getByText('Copy plan'))
     await screen.findByText('Plan copied.')
     expect(writeText.mock.calls[0][0]).toContain('Verified changes')
+    expect(writeText.mock.calls[0][0]).toContain(plan.counter)
+    expect(writeText.mock.calls[0][0]).toContain(plan.cost)
     expect(writeText.mock.calls[0][0]).toContain('Response bias')
     fireEvent.click(screen.getByText('Data brief'))
     fireEvent.click(screen.getByText('Refine in chat'))
@@ -463,10 +569,10 @@ test.runIf(Boolean(signup))(
     fireEvent.change(screen.getByRole('textbox'), {
       target: { value: 'Review speed' },
     })
-    fireEvent.click(screen.getByText('Login (for AI access)'))
+    fireEvent.click(screen.getByText('Sign up or sign in for AI'))
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.queryByTitle('Login (for AI access)')).toBeNull()
-    fireEvent.click(screen.getByText('Use guided questions'))
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
       'Review speed',
     )
@@ -475,8 +581,8 @@ test.runIf(Boolean(signup))(
 
 test('Enter continues, Ctrl+Enter replaces the selection with a newline and composition never submits', () => {
   render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions'))
-    fireEvent.click(screen.getByText('Use guided questions'))
+  if (screen.queryByText('Use guided questions without AI'))
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Review or speed' } })
   box.setSelectionRange(6, 10)
@@ -492,7 +598,7 @@ test('Enter continues, Ctrl+Enter replaces the selection with a newline and comp
   expect(box.value).toBe('')
 })
 
-test('the balance compares all saved measures and keeps past suggestions separate without sending', () => {
+test('the balance restores previous checks in both diagrams without sending', () => {
   const plan = {
     measure: 'Seven-day merge rate',
     counter: 'New defects',
@@ -513,8 +619,15 @@ test('the balance compares all saved measures and keeps past suggestions separat
   localStorage.setItem(
     'focusedobjective.dashboard-planner.v1',
     JSON.stringify([
-      { ...turn, plan: { ...plan, counter: 'Older check' } },
-      turn,
+      {
+        ...turn,
+        plan: { ...plan, counter: 'Older check', measure: 'Initial KPI' },
+      },
+      {
+        ...turn,
+        retired: ['Initial KPI'],
+        replacements: [{ from: 'Initial KPI', to: plan.measure }],
+      },
     ]),
   )
   const request = vi.fn()
@@ -524,11 +637,23 @@ test('the balance compares all saved measures and keeps past suggestions separat
     document.querySelectorAll(
       '[aria-label="Working plan"] .force-column button',
     ),
-  ).toHaveLength(5)
+  ).toHaveLength(6)
+  expect(screen.getByRole('button', { name: 'Copy image' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Older check' })).toBeTruthy()
+  expect(
+    document.querySelectorAll('.planner-preview .counter button'),
+  ).toHaveLength(3)
+  fireEvent.click(screen.getByRole('button', { name: 'View plan' }))
   fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
-  expect(screen.getByText('Measures (2)')).toBeTruthy()
-  expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
-  expect(screen.getByText('Earlier ideas (1)')).toBeTruthy()
+  expect(
+    screen.getByText('Measures (2)', { selector: '.balance-measure strong' }),
+  ).toBeTruthy()
+  expect(
+    screen.getByText('Countermeasures (4)', {
+      selector: '.balance-counter strong',
+    }),
+  ).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Initial KPI' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Draft time' }))
   fireEvent.click(screen.getByRole('button', { name: 'Reopened PR warning' }))
   fireEvent.click(screen.getByRole('button', { name: 'Opposite' }))
@@ -539,7 +664,10 @@ test('the balance compares all saved measures and keeps past suggestions separat
       '“Draft time” is rising and “Reopened PR warning” is falling',
     )
   }
+  if (screen.queryByText('Back to chat'))
+    fireEvent.click(screen.getByText('Back to chat'))
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox').value
+  fireEvent.click(screen.getByText('View plan'))
   const saved = localStorage.getItem('focusedobjective.dashboard-planner.v1')
   fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
   const rings = Array.from(
@@ -569,26 +697,36 @@ test('the balance compares all saved measures and keeps past suggestions separat
     document.querySelectorAll(
       '[aria-label="Working plan"] .force-column button',
     ),
-  ).toHaveLength(5)
+  ).toHaveLength(6)
   expect(
     document.querySelectorAll(
       '[aria-label="Working plan"] .force-diagram > svg:first-child path',
     ),
-  ).toHaveLength(5)
+  ).toHaveLength(6)
   fireEvent.click(screen.getByRole('button', { name: 'Production rollbacks' }))
   expect(screen.getByText(/notice first/)).toBeTruthy()
   expect(
     screen.getByRole('region', { name: 'Working plan' }).textContent,
-  ).not.toContain('Older check')
+  ).toContain('Older check')
   fireEvent.click(screen.getByRole('button', { name: 'Full plan' }))
+  expect(screen.getByText('Current definition · ' + plan.measure)).toBeTruthy()
+  expect(screen.getByText('Superseded definition — Initial KPI')).toBeTruthy()
+  expect(
+    screen.queryByRole('region', { name: 'Conversation history' }),
+  ).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Data brief' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
+  expect(
+    screen.getByText('Countermeasures (4)', {
+      selector: '.balance-counter strong',
+    }),
+  ).toBeTruthy()
+  fireEvent.click(screen.getByText('Back to chat'))
   expect(
     screen
       .getByRole('region', { name: 'Conversation history' })
       .querySelectorAll('.planner-user'),
   ).toHaveLength(2)
-  expect(screen.getByRole('heading', { name: 'Data brief' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
-  expect(screen.getByText('Countermeasures (3)')).toBeTruthy()
   expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(draft)
   expect(localStorage.getItem('focusedobjective.dashboard-planner.v1')).toBe(
     saved,
@@ -639,7 +777,74 @@ test('a normal plain reply keeps the plan, cutoffs reject and diagnostics omit p
       expect.stringContaining('Plan unchanged'),
     )
     expect(JSON.stringify(log.mock.calls)).not.toContain('PRIVATE_')
+    expect(plannerErrors()).toHaveLength(2)
+    expect(plannerErrors()[0]).toContain(
+      'HTTP 200 · finish length · 42 output tokens',
+    )
+    expect(JSON.stringify(plannerErrors())).not.toContain('PRIVATE_')
   } finally {
     log.mockRestore()
   }
+})
+
+test('chat keeps the full diagram above secondary actions and separates review from the draft', () => {
+  render(<DashboardPlanner />)
+  expect(
+    [...document.querySelectorAll('.planner-metrics button')].map(
+      (button) => button.textContent,
+    ),
+  ).toEqual([
+    'Revenue',
+    'New signups',
+    'Page views',
+    'Followers',
+    'App downloads',
+    'Active users',
+  ])
+  expect(screen.getByText('Example · Revenue')).toBeTruthy()
+  if (signup)
+    fireEvent.click(screen.getByText('Use guided questions without AI'))
+  fireEvent.click(screen.getByText('New signups'))
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox')
+  fireEvent.change(box, { target: { value: 'Keep my draft' } })
+  const diagram = screen.getByRole('region', { name: 'Working plan' })
+  expect(diagram.querySelector('.force-paper')).toBeTruthy()
+  expect(
+    diagram.compareDocumentPosition(screen.getByText('Undo last answer')) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(screen.queryByText('Copy plan')).toBeNull()
+  expect(screen.queryByText('Delete current plan')).toBeNull()
+  fireEvent.click(screen.getByText('View plan'))
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.getByText('Copy plan')).toBeTruthy()
+  fireEvent.click(screen.getByText('Back to chat'))
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
+    'Keep my draft',
+  )
+})
+
+test('a typed KPI keeps its own illustrative sketch after a clarification', () => {
+  const topic = 'Merged Pull Requests for a SaaS product'
+  localStorage.setItem(
+    'focusedobjective.dashboard-planner.v1',
+    JSON.stringify([
+      {
+        ai: true,
+        question: 'Which KPI?',
+        answer: topic,
+        plan: { topic },
+        nextQuestion: 'What should improve for users?',
+      },
+    ]),
+  )
+  render(<DashboardPlanner />)
+  const counter = 'Share of merges reverted within seven days'
+  expect(
+    screen.getAllByRole('button', { name: counter }).length,
+  ).toBeGreaterThan(0)
+  expect(screen.getByText(/Illustrative only/)).toBeTruthy()
+  expect(
+    localStorage.getItem('focusedobjective.dashboard-planner.v1'),
+  ).not.toContain(counter)
 })

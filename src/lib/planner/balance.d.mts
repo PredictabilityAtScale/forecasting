@@ -4,5 +4,5 @@ export function showBalance(
   plan: Plan,
   discuss?: (text: string) => void,
   turns?: Turn[],
-  sketch?: boolean,
+  sketch?: boolean | 'preview',
 ): void

@@ -305,16 +305,28 @@
 .force-paper .beyond {
   --zone: var(--beyond);
 }
+.force-header,
 .force-key {
-  display: grid;
-  gap: 0.35em;
-  margin: 0 0 1em;
-  font-size: 0.9em;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.force-header {
+  margin-bottom: 0.45em;
+}
+.force-header .force-heading {
+  margin: 0 auto 0 0;
+}
+.force-key {
+  font-size: clamp(10px, 2.6cqi, 12px);
+  color: #384659;
+  gap: 4px 12px;
 }
 .force-key span {
   display: flex;
   align-items: baseline;
-  gap: 0.6em;
+  gap: 0.4em;
 }
 .force-key span::before {
   content: '';
@@ -326,9 +338,54 @@
   border-radius: 50%;
   transform: translateY(0.12em);
 }
-.force-key strong {
+.force-limit {
+  display: block;
+  margin-bottom: 0.5em;
   font: 600 1.55em/1.25 var(--pen);
   color: var(--blue);
+}
+.force-paper .force-header .force-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #254dab55;
+  border-radius: 7px;
+  background: #fffdf6;
+  color: var(--blue);
+  cursor: pointer;
+  padding: 6px 10px;
+  min-height: 32px;
+  font:
+    600 12px/1.3 system-ui,
+    sans-serif;
+}
+.force-paper .force-copy:hover {
+  background: #eaf1ff;
+}
+.force-paper .force-copy:disabled {
+  opacity: 0.8;
+}
+.force-paper .force-more {
+  display: block;
+  margin: 0 0 8px;
+}
+@container (max-width: 780px) {
+  .force-header .force-key {
+    order: 1;
+    width: 100%;
+  }
+}
+@container (max-width: 400px) {
+  .force-header .force-heading {
+    font-size: 23px;
+  }
+  .force-header .force-key {
+    font-size: 10px;
+    gap: 4px 9px;
+  }
+  .force-legend {
+    font-size: 16px;
+  }
 }
 .force-column {
   display: grid;

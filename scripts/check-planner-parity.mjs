@@ -59,6 +59,20 @@ assert.deepEqual(
   'Planner requests or schemas differ',
 )
 
+for (const file of [
+  'definitions.mjs',
+  'balance.mjs',
+  'balance-image.mjs',
+  'balance.css',
+]) {
+  const source = (path) => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
+  assert.equal(
+    source(new URL('../src/lib/planner/' + file, import.meta.url)),
+    source(resolve(root, 'extension', file)),
+    'Planner diagram implementations differ in ' + file,
+  )
+}
+
 // Run the same scenarios against the web engine without changing either checkout.
 const suite = readFileSync(resolve(root, 'test/planner.test.mjs'), 'utf8')
 const reference = '../extension/planner.mjs'
