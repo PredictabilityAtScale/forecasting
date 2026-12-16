@@ -42,6 +42,7 @@ export async function handleSession(data: SessionRequest) {
     return { status: 401 }
   const revoke = data.action === 'sign_out_gateway'
   if (revoke) deleteCookie(name, options)
+  const signal = AbortSignal.timeout(12000)
   try {
     const response = await fetch(endpoint, {
       method: 'POST',
@@ -53,7 +54,7 @@ export async function handleSession(data: SessionRequest) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ action: data.action, token }),
-      signal: AbortSignal.timeout(12000),
+      signal,
     })
     if (!response.ok || revoke) return { status: response.status }
     const { data: access } = await response.json()
@@ -71,6 +72,6 @@ export async function handleSession(data: SessionRequest) {
       },
     }
   } catch {
-    return { status: 503 }
+    return { status: signal.aborted ? 504 : 503 }
   }
 }

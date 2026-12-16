@@ -398,7 +398,9 @@
   align-items: center;
   justify-content: flex-end;
   position: relative;
-  font: 600 clamp(16px, 4.2cqi, 23px)/1.04 var(--pen);
+  font:
+    600 clamp(14px, 3cqi, 18px)/1.25 system-ui,
+    sans-serif;
   background: none;
   color: var(--ink);
   border: 0;
@@ -415,6 +417,7 @@
 }
 .force-column button svg {
   width: 21%;
+  max-height: 90%;
   left: 100%;
   top: 50%;
   transform: translateY(-50%);
@@ -492,4 +495,61 @@
 }
 .force-column button[aria-pressed='true'] span {
   -webkit-line-clamp: unset;
+}
+
+.force-paper .force-lines,
+.force-paper .force-rings,
+.force-paper .force-legend {
+  font:
+    500 13px/1.4 system-ui,
+    sans-serif;
+}
+.force-lines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  margin-block: 6px;
+}
+.force-lines span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.force-lines span::before {
+  content: '';
+  width: 24px;
+  border-top: 2px solid;
+}
+.force-lines .suggested::before {
+  border-top-style: dashed;
+}
+.force-lines .selected {
+  color: var(--blue);
+  font-weight: 650;
+}
+.force-lines .selected::before {
+  border-top-width: 3px;
+}
+.force-paper .force-rings {
+  margin-bottom: 10px;
+}
+
+.balance-options button[data-source]::after {
+  content: attr(data-source);
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+.force-paper .force-checks button {
+  font:
+    600 14px/1.4 system-ui,
+    sans-serif;
+  color: #254dab;
+  background: transparent;
+  border: 1px solid;
+  border-radius: 6px;
+  margin-block: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
 }

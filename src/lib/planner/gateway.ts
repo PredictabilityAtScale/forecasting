@@ -1,3 +1,4 @@
+import { EventSourceParserStream } from 'eventsource-parser/stream'
 import { aiTurn, PlannerReplyError } from './engine.mjs'
 import plannerRequest from './planner-request.json' with { type: 'json' }
 import { endpoint, organization as id, plannerSession, week } from './remember'
@@ -125,6 +126,8 @@ async function account(
     forgetLogin(login)
     throw new Error('Session expired. Sign in again.')
   }
+  if (response.status === 504 && action === 'renew_gateway')
+    throw new DOMException('Account timed out', 'TimeoutError')
   if (!response.ok)
     throw new Error('Could not reach your AI account. Please retry.')
   return response
@@ -148,7 +151,13 @@ export async function usageToken(login: Login, signal: AbortSignal) {
 }
 
 const errorKey = 'focusedobjective.planner.errors'
-type Diagnostics = { status: number; finish?: string; tokens?: number }
+type Diagnostics = {
+  status?: number
+  finish?: string
+  tokens?: number
+  requestId?: string
+  elapsedMs?: number
+}
 
 export function plannerErrors(): string[] {
   try {
@@ -166,9 +175,11 @@ function recordError(details: Diagnostics, reason: string) {
   console.warn('[Planner]', details, reason)
   const label = [
     new Date().toISOString(),
-    'HTTP ' + details.status,
+    details.status && 'HTTP ' + details.status,
     details.finish && 'finish ' + details.finish,
     details.tokens !== undefined && details.tokens + ' output tokens',
+    details.elapsedMs !== undefined && details.elapsedMs + ' ms',
+    details.requestId,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -182,42 +193,102 @@ function recordError(details: Diagnostics, reason: string) {
   }
 }
 
-export async function ask(login: Login, context: string, signal: AbortSignal) {
-  const renewal = await account(
-    login,
-    'renew_gateway',
-    AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-  )
-  const access = (await renewal.json()).data
-  if (!access?.token || !(Date.parse(access.expires_at) > Date.now()))
-    throw new Error('Session expired. Sign in again.')
-  const response = await fetch(
-    'https://gateway.usagetap.com/v1/chat/completions',
-    {
-      method: 'POST',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
-      redirect: 'error',
-      cache: 'no-store',
-      credentials: 'omit',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + access.token,
-        'X-UsageTap-Feature': 'coaching.chat',
-        'X-UsageTap-Environment': 'production',
-      },
-      body: JSON.stringify({
-        ...plannerRequest,
-        messages: [
-          ...plannerRequest.messages,
-          { role: 'user', content: context },
-        ],
-      }),
-    },
-  )
-  const diagnostics: Diagnostics = {
-    status: response.status,
+// Assemble one complete turn before applying the existing schema and plan checks.
+// The gateway can send keepalives while the provider is generating the reply.
+async function readReply(response: Response, diagnostics: Diagnostics) {
+  function readChunk(output: {
+    error?: unknown
+    choices?: Array<{
+      finish_reason?: string
+      message?: { content?: string }
+      delta?: { content?: string }
+    }>
+    usage?: { completion_tokens?: number }
+  }) {
+    if (output.error)
+      throw new PlannerReplyError('The AI service interrupted the reply.')
+    const choice = output.choices?.[0]
+    const finish = choice?.finish_reason
+    if (
+      finish &&
+      ['length', 'stop', 'content_filter', 'tool_calls'].includes(finish)
+    )
+      diagnostics.finish = finish
+    if (Number.isSafeInteger(output.usage?.completion_tokens))
+      diagnostics.tokens = output.usage?.completion_tokens
+    const content = choice?.delta?.content ?? choice?.message?.content
+    return typeof content === 'string' ? content : ''
   }
+
+  if (!response.headers.get('content-type')?.startsWith('text/event-stream'))
+    return readChunk(await response.json())
+  if (!response.body) throw new PlannerReplyError('The AI reply was empty.')
+  const reader = response.body
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(new EventSourceParserStream())
+    .getReader()
+  let text = ''
   try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done)
+        throw new PlannerReplyError('The AI reply ended before it finished.')
+      if (value.data === '[DONE]') return text
+      text += readChunk(JSON.parse(value.data))
+    }
+  } finally {
+    void reader.cancel().catch(() => {})
+  }
+}
+
+export async function ask(login: Login, context: string, signal: AbortSignal) {
+  const started = Date.now()
+  const diagnostics: Diagnostics = {}
+  const renewalSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)])
+  let replySignal: AbortSignal | undefined
+  try {
+    const renewal = await account(login, 'renew_gateway', renewalSignal)
+    const access = (await renewal.json()).data
+    if (!access?.token || !(Date.parse(access.expires_at) > Date.now()))
+      throw new Error('Session expired. Sign in again.')
+    renewalSignal.throwIfAborted()
+    diagnostics.requestId = crypto.randomUUID()
+    replySignal = AbortSignal.any([signal, AbortSignal.timeout(120000)])
+    const response = await fetch(
+      'https://gateway.usagetap.com/v1/chat/completions',
+      {
+        method: 'POST',
+        signal: replySignal,
+        redirect: 'error',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + access.token,
+          'X-Client-Request-Id': diagnostics.requestId,
+          'Idempotency-Key': diagnostics.requestId,
+          'X-UsageTap-Feature': 'coaching.chat',
+          'X-UsageTap-Environment': 'production',
+        },
+        body: JSON.stringify({
+          ...plannerRequest,
+          stream: true,
+          messages: [
+            ...plannerRequest.messages,
+            { role: 'user', content: context },
+          ],
+        }),
+      },
+    )
+    diagnostics.status = response.status
+    if (response.status === 409)
+      throw new PlannerReplyError(
+        'The AI gateway already received this request. Check AI usage before sending again.',
+      )
+    if (response.status === 504)
+      throw new PlannerReplyError(
+        'The AI gateway timed out waiting for a reply.',
+      )
     if (response.status === 402)
       throw new PlannerReplyError('Check your AI credit before trying again.')
     if (response.status === 429)
@@ -226,24 +297,15 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       throw new PlannerReplyError(
         'AI coaching is unavailable. Your answer is still here.',
       )
-    const output = await response.json()
-    const choice = output?.choices?.[0]
-    if (
-      ['length', 'stop', 'content_filter', 'tool_calls'].includes(
-        choice?.finish_reason,
-      )
-    )
-      diagnostics.finish = choice.finish_reason
-    if (Number.isSafeInteger(output?.usage?.completion_tokens))
-      diagnostics.tokens = output.usage.completion_tokens
+    const text = await readReply(response, diagnostics)
+    replySignal.throwIfAborted()
     if (diagnostics.finish === 'length')
       throw new PlannerReplyError(
         'The AI reply reached the output limit before it finished.',
       )
     if (diagnostics.finish === 'content_filter')
       throw new PlannerReplyError('The AI provider filtered the reply.')
-    const text = choice?.message?.content
-    if (typeof text !== 'string' || !text.trim())
+    if (!text.trim())
       throw new PlannerReplyError('The AI coach did not return a response.')
     const turn = aiTurn(text, context, diagnostics.finish)
     if (turn.textOnly)
@@ -254,11 +316,24 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
     return turn
   } catch (error) {
     if (signal.aborted) throw error
+    diagnostics.elapsedMs = Date.now() - started
+    const timedOut =
+      (replySignal ?? renewalSignal).aborted ||
+      (typeof error === 'object' &&
+        error !== null &&
+        'name' in error &&
+        error.name === 'TimeoutError')
+    if (!replySignal && !timedOut) throw error
     // Native parse errors and untrusted provider messages can include private text.
-    const reason =
-      error instanceof PlannerReplyError
-        ? error.message
-        : 'The AI service returned a malformed response.'
+    let reason = 'The AI service returned a malformed response.'
+    if (timedOut)
+      reason = replySignal
+        ? 'Timed out waiting for the AI reply. Check AI usage before sending again.'
+        : 'The AI account check timed out. Your message was not sent.'
+    else if (error instanceof PlannerReplyError) reason = error.message
+    else if (!diagnostics.status || error instanceof TypeError)
+      reason =
+        'Lost the connection to the AI coach. Check AI usage before sending again.'
     recordError(diagnostics, reason)
     throw new Error(reason + ' Your draft is unchanged.')
   }

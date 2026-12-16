@@ -36,7 +36,8 @@ async function diagramPng(paper) {
     paper.querySelectorAll('.force-column'),
     (column) =>
       Array.from(column.querySelectorAll('button'), (button) => ({
-        lines: wrap(button.title, pen(26), 323),
+        lines: wrap(button.textContent, '600 19px system-ui, sans-serif', 323),
+        suggested: button.dataset.suggested === 'true',
         selected: button.getAttribute('aria-pressed') === 'true',
       })),
   )
@@ -58,6 +59,7 @@ async function diagramPng(paper) {
     y += lines.length * step + 9
   }
   const label = (selector) => paper.querySelector(selector)?.textContent
+  block(label('.force-rings'), sans, 24, ink)
   block(label('.force-limit'), pen(26), 30, blue)
   const box = y
   y += 16
@@ -111,6 +113,19 @@ async function diagramPng(paper) {
   const legends = paper.querySelectorAll('.force-legend span')
   text(legends[0].textContent, 34, 140, pen(28))
   text(legends[1].textContent, width - 34, 140, pen(28), ink, 'right')
+  const lines = paper.querySelectorAll('.force-lines span')
+  for (const [i, line] of lines.entries()) {
+    const x = 300 + i * 185
+    const selected = line.classList.contains('selected')
+    ctx.strokeStyle = selected ? blue : ink
+    ctx.lineWidth = selected ? 3 : 2
+    ctx.setLineDash(line.classList.contains('suggested') ? [6, 6] : [])
+    ctx.beginPath()
+    ctx.moveTo(x, 140)
+    ctx.lineTo(x + 32, 140)
+    ctx.stroke()
+    text(line.textContent, x + 40, 140, sans, ctx.strokeStyle)
+  }
   const middle = top + chartHeight / 2
   for (const ring of paper.querySelectorAll('.force-hub circle')) {
     ctx.beginPath()
@@ -142,7 +157,9 @@ async function diagramPng(paper) {
       ctx.beginPath()
       ctx.moveTo(width / 2, middle)
       ctx.quadraticCurveTo((width / 2 + x) / 2, (middle + at) / 2 + 3, x, at)
+      ctx.setLineDash(item.suggested ? [6, 6] : [])
       ctx.stroke()
+      ctx.setLineDash([])
       ctx.save()
       ctx.translate(x, at)
       ctx.scale(1.55 * dir, 1.55)
@@ -155,7 +172,7 @@ async function diagramPng(paper) {
           line,
           x - dir * 61,
           at + (j - (item.lines.length - 1) / 2) * 29,
-          pen(26),
+          '600 19px system-ui, sans-serif',
           color,
           side ? 'left' : 'right',
         ),

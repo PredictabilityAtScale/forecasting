@@ -30,7 +30,9 @@ import {
   signOut,
   signup,
   signupAvailable,
+  usageToken,
 } from '#/lib/planner/gateway'
+import { createCreditNotice } from '#/lib/planner/credit-notice.mjs'
 import {
   starters,
   starterFor,
@@ -40,7 +42,11 @@ import {
 import type { Turn, Plan, Takeaway } from '#/lib/planner/engine.mjs'
 import type { Login } from '#/lib/planner/gateway'
 import { PlannerUsage } from '#/lib/planner/PlannerUsage'
-import { showBalance } from '#/lib/planner/balance.mjs'
+import {
+  discussionDraft,
+  linkTrapCards,
+  showBalance,
+} from '#/lib/planner/balance.mjs'
 import '#/lib/planner/balance.css'
 import '../planner.css'
 
@@ -115,17 +121,19 @@ function PlannerErrors() {
 function Insight({
   item,
   expanded = false,
+  firstCheck = false,
   discuss,
 }: {
   item: Takeaway
   expanded?: boolean
+  firstCheck?: boolean
   discuss?: (text: string) => void
 }) {
   const kind = { measure: 'Measure', counter: 'Countermeasure', trap: 'Trap' }[
     item.kind
   ]
   return (
-    <details className="mt-3" open>
+    <details className={firstCheck ? 'mt-3 first-check' : 'mt-3'} open>
       <summary>
         {!expanded && kind + ' · '}
         {item.name}
@@ -142,7 +150,8 @@ function Insight({
       {discuss && (
         <button
           aria-label={'Discuss in chat — ' + item.name}
-          onClick={() => discuss(item.name + ' — ' + item.question)}
+          type="button"
+          onClick={() => discuss(discussionDraft(item))}
         >
           Discuss in chat
         </button>
@@ -161,10 +170,9 @@ export function DashboardPlanner() {
   const [requested, setRequested] = useState(false)
   const [ai, setAi] = useState(Boolean(signup))
   const [login, setLogin] = useState<Login | null>(null)
+  const checkCredit = useMemo(() => createCreditNotice(), [login])
   const remember = useRef<HTMLInputElement>(null)
-  const [loginRequest, setLoginRequest] = useState<{
-    resume?: (session: Login) => void
-  } | null>(null)
+  const [loginRequest, setLoginRequest] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [storageWarning, setStorageWarning] = useState('')
@@ -243,6 +251,7 @@ export function DashboardPlanner() {
       setExample(starter)
     }
     try {
+      if (localStorage.getItem('planner.disableAI') === 'true') setAi(false)
       const saved = localStorage.getItem(storageKey)
       if (saved) {
         const data = JSON.parse(saved)
@@ -264,7 +273,6 @@ export function DashboardPlanner() {
         setSavedPlans(savedItems)
         setTurns(history)
         if (history.length) {
-          setAi(Boolean(signup && history.at(-1)?.ai))
           const original = starters.find(
             (item) => item.prompt === history[0].answer,
           )
@@ -333,8 +341,7 @@ export function DashboardPlanner() {
         if (!frame.current || event.source !== frame.current.contentWindow)
           return
         setLogin(active)
-        setLoginRequest(null)
-        loginRequest?.resume?.(active)
+        setLoginRequest(false)
       }
     }
     window.addEventListener('message', receive)
@@ -391,8 +398,7 @@ export function DashboardPlanner() {
     )
     setRequested(false)
     setView('Overview')
-    setAi(Boolean(signup && (!target || history.at(-1)?.ai)))
-    setLoginRequest(null)
+    setLoginRequest(false)
     if (history.length && completePlan(history[history.length - 1])) showPlan()
     else returnToChat()
   }
@@ -460,6 +466,17 @@ export function DashboardPlanner() {
         turns,
         view === 'Overview',
       )
+      const list = balance.current.nextElementSibling
+      if (
+        list instanceof HTMLDetailsElement &&
+        list.classList.contains('planner-takeaways')
+      ) {
+        linkTrapCards(
+          balance.current,
+          list,
+          list.querySelectorAll<HTMLDetailsElement>('.planner-cards > details'),
+        )
+      }
     } else {
       showBalance(
         balance.current,
@@ -544,25 +561,25 @@ export function DashboardPlanner() {
         ).catch(() => false)
         if (controller.signal.aborted) return
         if (available) {
-          setLoginRequest({
-            resume: starter ? (auth) => void submit(starter, auth) : undefined,
-          })
+          setLoginRequest(true)
         } else
           setError(
             last?.ai
               ? 'AI sign-in is unavailable on this site. Your plan is saved in this browser. Try again later.'
-              : 'AI sign-in is unavailable on this site. Choose “Use guided questions without AI” to continue without signing in.',
+              : 'AI sign-in is unavailable on this site. Choose Settings → Disable all AI to continue without signing in.',
           )
         return
       }
       let turn: Turn
-      if (ai && session)
+      if (ai && session) {
+        await checkCredit((signal) => usageToken(session, signal), controller.signal)
+        if (controller.signal.aborted) return
         turn = await ask(
           session,
           plannerContext(turns, prompt, answer),
           controller.signal,
         )
-      else if (field)
+      } else if (field)
         turn = {
           ai: false,
           field,
@@ -616,7 +633,12 @@ export function DashboardPlanner() {
               input.current?.focus()
               return
             }
-            void submit(item)
+            if (ai) {
+              setExample(item)
+              setDraft(item.prompt)
+              setError('')
+              input.current?.focus()
+            } else void submit(item)
           }}
         >
           {items === commonMetrics ? (
@@ -650,6 +672,30 @@ export function DashboardPlanner() {
     <main className="fo-planner mx-auto w-full max-w-7xl px-3 py-4 sm:px-6">
       <header className="planner-heading" ref={heading}>
         <h1 className="mr-auto text-xl font-bold">Dashboard Planner</h1>
+        {signup && (
+          <details className="relative text-sm">
+            <summary className="cursor-pointer">Settings</summary>
+            <label className="absolute right-0 z-10 flex w-max items-center gap-2 rounded border bg-white p-3 text-gray-900 shadow">
+              <input
+                type="checkbox"
+                checked={!ai}
+                disabled={busy}
+                onChange={(event) => {
+                  const disabled = event.target.checked
+                  setAi(!disabled)
+                  setLoginRequest(false)
+                  setError('')
+                  try {
+                    localStorage.setItem('planner.disableAI', String(disabled))
+                  } catch {
+                    setStorageWarning('AI preference applies until this page closes.')
+                  }
+                }}
+              />
+              Disable all AI
+            </label>
+          </details>
+        )}
         {login && <PlannerUsage login={login} />}
         {last && (
           <>
@@ -759,12 +805,12 @@ export function DashboardPlanner() {
           {loginRequest && ai && !login && (
             <div className="planner-row">
               <strong>Login (for AI access)</strong>
-              {loginRequest.resume && (
-                <p>
-                  After sign-in, we’ll send “{draft}” to the AI coach using AI
-                  credit.
-                </p>
-              )}
+              <p className="text-sm">
+                <strong>Your first $1 of AI coaching is on us. (it goes a long way)</strong>{' '}
+                Explore dashboard traps, discover missing countermeasures and
+                refine your plans. When your credit runs out, AI pauses until
+                you add more. No subscription or automatic charges.
+              </p>
               <label className="my-3 flex items-center gap-2 text-sm">
                 <input
                   ref={remember}
@@ -778,7 +824,7 @@ export function DashboardPlanner() {
               <button
                 disabled={busy}
                 onClick={() => {
-                  setLoginRequest(null)
+                  setLoginRequest(false)
                 }}
               >
                 Cancel sign-in
@@ -804,9 +850,7 @@ export function DashboardPlanner() {
               </h2>
               <p className="text-sm">
                 {ai
-                  ? login
-                    ? 'Choose a metric to send it to AI now. Uses AI credit.'
-                    : 'Choose a metric to send it to AI after sign-in. Uses AI credit.'
+                  ? 'Choose a metric to draft a message.'
                   : 'Choose a metric to start guided questions.'}
               </p>
               {metricButtons(commonMetrics)}
@@ -869,13 +913,38 @@ export function DashboardPlanner() {
                       : 'Write a reply…'
                 }
               />
-              {ai && !login && (
-                <p className="mb-2 text-sm">
-                  Sign up to get a starting allowance of AI credit for dashboard
-                  planning and coaching. Each message you send to AI uses
-                  credit.
+              <details>
+                <summary className="text-xs">
+                  {ai
+                    ? 'Preview AI request & shortcuts'
+                    : 'Privacy & shortcuts'}
+                </summary>
+                <p id="planner-keys" className="mt-2 mb-3 text-sm">
+                  Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
+                  Ctrl+Enter or Shift+Enter for a new line
                 </p>
-              )}
+                <p>
+                  Plans are saved only in this browser. Download a copy before
+                  clearing browser data.
+                </p>
+                {ai ? (
+                  <>
+                    <p>
+                      UsageTap receives your message,
+                      current question, working plan and up to four recent AI
+                      exchanges. Leave out personal or confidential records.
+                    </p>
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
+                      {context}
+                    </pre>
+                    <PlannerErrors />
+                  </>
+                ) : (
+                  <p>
+                    Guided answers stay in this browser. No AI credit needed.
+                  </p>
+                )}
+              </details>
               <div className="flex items-center gap-2">
                 <button
                   className="planner-primary grow justify-center"
@@ -919,20 +988,6 @@ export function DashboardPlanner() {
           )}
           {!loginRequest && (
             <>
-              {signup && !last?.ai && !edit && !last?.followUp && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    setAi(!ai)
-                    setLoginRequest(null)
-                    setError('')
-                  }}
-                >
-                  {ai
-                    ? 'Use guided questions without AI'
-                    : 'Switch to AI Coaching'}
-                </button>
-              )}
               {!last && (
                 <details
                   className="mt-3"
@@ -982,27 +1037,30 @@ export function DashboardPlanner() {
                     : 'Example · ' + exampleTitle}
               </h2>
               {last && (
-                <div className="flex flex-wrap gap-3">
-                  <button
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(exportText)
-                        setCopyStatus('Plan copied.')
-                      } catch {
-                        setCopyStatus(
-                          'Copy unavailable. Download the plan instead.',
-                        )
-                      }
-                    }}
-                  >
-                    Copy plan
-                  </button>
-                  <button
-                    onClick={() => download('dashboard-plan', exportText)}
-                  >
-                    <Download size={16} /> Download Markdown
-                  </button>
-                </div>
+                <details>
+                  <summary>Export plan</summary>
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(exportText)
+                          setCopyStatus('Plan copied.')
+                        } catch {
+                          setCopyStatus(
+                            'Copy unavailable. Download the plan instead.',
+                          )
+                        }
+                      }}
+                    >
+                      Copy plan
+                    </button>
+                    <button
+                      onClick={() => download('dashboard-plan', exportText)}
+                    >
+                      <Download size={16} /> Download Markdown
+                    </button>
+                  </div>
+                </details>
               )}
             </div>
           )}
@@ -1018,6 +1076,7 @@ export function DashboardPlanner() {
             <>
               {reviewing && (
                 <>
+                  <p className="text-sm">{plan.decision || plan.topic}</p>
                   <p role="status">{copyStatus}</p>
                   <p className="mt-3">
                     {openQuestion
@@ -1039,9 +1098,6 @@ export function DashboardPlanner() {
               )}
               {view === 'Overview' && (
                 <>
-                  {reviewing && (
-                    <p className="text-sm">{plan.decision || plan.topic}</p>
-                  )}
                   {!hasPair && (
                     <p className="mt-3">
                       <strong>Example · {exampleTitle}</strong> · Illustrative
@@ -1059,9 +1115,22 @@ export function DashboardPlanner() {
                             (trapCount === 1 ? ' trap' : ' traps')}
                       </summary>
                       <div className="planner-cards">
-                        {plan.takeaways.map((item) => (
-                          <Insight key={item.name} item={item} />
-                        ))}
+                        {(['trap', 'measure', 'counter'] as const)
+                          .flatMap((kind) =>
+                            plan.takeaways!.filter(
+                              (item) => item.kind === kind,
+                            ),
+                          )
+                          .map((item, index) => (
+                            <Insight
+                              key={item.kind + item.name}
+                              firstCheck={item.kind === 'trap' && index === 0}
+                              item={item}
+                              discuss={
+                                ai && item.kind === 'trap' ? suggest : undefined
+                              }
+                            />
+                          ))}
                       </div>
                     </details>
                   )}
@@ -1180,7 +1249,14 @@ export function DashboardPlanner() {
                       <strong>{label}</strong>
                       {Array.isArray(value) ? (
                         value.map((item) => (
-                          <Insight key={item.name} item={item} expanded />
+                          <Insight
+                            key={item.kind + item.name}
+                            item={item}
+                            expanded
+                            discuss={
+                              ai && item.kind === 'trap' ? suggest : undefined
+                            }
+                          />
                         ))
                       ) : (
                         <p>{value || 'Still open'}</p>
@@ -1266,34 +1342,6 @@ export function DashboardPlanner() {
               </button>
             </div>
           )}
-          <details>
-            <summary>
-              {ai ? 'AI details & shortcuts' : 'Privacy & shortcuts'}
-            </summary>
-            <p id="planner-keys" className="mt-2 mb-3 text-sm">
-              Enter to {ai ? (login ? 'send' : 'sign in') : 'continue'} ·
-              Ctrl+Enter or Shift+Enter for a new line
-            </p>
-            <p>
-              Plans are saved only in this browser. Download a copy before
-              clearing browser data.
-            </p>
-            {ai ? (
-              <>
-                <p>
-                  Each send uses AI credit. UsageTap receives your message,
-                  current question, working plan and up to four recent AI
-                  exchanges. Leave out personal or confidential records.
-                </p>
-                <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">
-                  {context}
-                </pre>
-                <PlannerErrors />
-              </>
-            ) : (
-              <p>Guided answers stay in this browser. No AI credit needed.</p>
-            )}
-          </details>
           {login && (
             <button
               disabled={busy}

@@ -85,10 +85,15 @@ test('article links stay valid and every starter opens with a matching brief and
   }
 })
 
+function disableAI() {
+  const checkbox = screen.getByLabelText<HTMLInputElement>('Disable all AI')
+  if (!checkbox.checked) fireEvent.click(checkbox)
+}
+
 test.each(starters)('starts $id with one click in guided mode', (item) => {
   render(<DashboardPlanner />)
   if (signup)
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
   fireEvent.click(screen.getByText(item.prompt))
   expect(
     screen.getByRole<HTMLTextAreaElement>('textbox', { name: /What decision/ })
@@ -124,6 +129,7 @@ test.runIf(Boolean(signup))(
     vi.stubGlobal('fetch', request)
     render(<DashboardPlanner />)
     fireEvent.click(screen.getByText('Weekly team throughput'))
+    fireEvent.click(screen.getByText('Sign up or sign in for AI'))
     fireEvent.click(await screen.findByText('Cancel sign-in'))
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
       'Weekly team throughput',
@@ -309,14 +315,14 @@ test('only the hosted usage frame receives the separate embed session', async ()
 test('save and start new keeps both conversations across switches and reloads', () => {
   const page = render(<DashboardPlanner />)
   if (signup)
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
   fireEvent.click(screen.getByText('Weekly team throughput'))
   fireEvent.click(screen.getByText('Save and start new'))
   page.unmount()
   const second = render(<DashboardPlanner />)
   expect(screen.getByText('Saved plans (1)')).toBeTruthy()
   if (signup)
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
   fireEvent.click(screen.getByText('Sales win rate'))
   fireEvent.click(screen.getByText('Saved plans (1)'))
   fireEvent.click(
@@ -337,7 +343,7 @@ test('save and start new keeps both conversations across switches and reloads', 
 test('a failed save preserves the open plan', () => {
   render(<DashboardPlanner />)
   if (signup)
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
   fireEvent.click(screen.getByText('Weekly team throughput'))
   const write = vi
     .spyOn(Storage.prototype, 'setItem')
@@ -357,8 +363,8 @@ test('a failed save preserves the open plan', () => {
 
 test('switching domains preserves custom drafts and an article link preserves saved work', () => {
   const page = render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions without AI'))
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+  if (signup)
+    disableAI()
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Our existing decision' } })
   fireEvent.click(screen.getByText(starters[0].prompt))
@@ -376,8 +382,8 @@ test('switching domains preserves custom drafts and an article link preserves sa
 
 test('a training decision produces a usable guided brief with missing feedback visible', () => {
   render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions without AI'))
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+  if (signup)
+    disableAI()
   fireEvent.click(screen.getByText('Training application rate'))
   for (const answer of [
     'Revise the exercise',
@@ -401,8 +407,8 @@ test('guided planner works without a dashboard and restores the conversation', (
   const request = vi.fn()
   vi.stubGlobal('fetch', request)
   const page = render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions without AI'))
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+  if (signup)
+    disableAI()
   fireEvent.click(screen.getByText('Seven-day PR merge rate'))
   expect(
     screen.getByRole('button', {
@@ -524,6 +530,8 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     )
     render(<DashboardPlanner />)
     fireEvent.click(screen.getByText('Training application rate'))
+    expect(request).toHaveBeenCalledTimes(2)
+    fireEvent.click(screen.getByText('Sign up or sign in for AI'))
     const frame = await screen.findByTitle<HTMLIFrameElement>(
       'Login (for AI access)',
     )
@@ -537,11 +545,14 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
       origin,
     )
     expect(request).toHaveBeenCalledTimes(3)
-    expect(screen.getByText(/After sign-in/).textContent).toContain(
-      'Training application rate',
-    )
     const respond = (changes: object, reply: string, nextQuestion: string) => {
       request
+        .mockResolvedValueOnce(
+          Response.json({ data: { ...login, token: 'fixture.embed.token' } }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ data: { balances: { allocationCreditUsd: 4, purchasedCreditUsd: 0 } } }),
+        )
         .mockResolvedValueOnce(
           Response.json({ data: { ...login, token: 'metered' } }),
         )
@@ -585,7 +596,18 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
         data: event.data,
       }),
     )
+    fireEvent.click(await screen.findByText('Send to AI'))
     await screen.findByRole('textbox', { name: 'What changed?' })
+    const discussion = screen.getByRole('button', {
+      name: 'Discuss in chat — Response bias',
+    })
+    fireEvent.click(discussion)
+    const draft = screen.getByRole<HTMLTextAreaElement>('textbox')
+    expect(draft.value).toBe('Who did we miss? How can I test this?')
+    fireEvent.change(draft, { target: { value: 'Keep my draft' } })
+    fireEvent.click(discussion)
+    expect(draft.value).toBe('Keep my draft')
+    fireEvent.change(draft, { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: 'View plan' }))
     fireEvent.click(screen.getByRole('button', { name: 'Measures' }))
     fireEvent.click(screen.getByText('Discuss in chat'))
@@ -610,7 +632,7 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     fireEvent.click(screen.getByText('Send to AI'))
     await screen.findByText('✓ Your plan is ready to review')
     const sent = JSON.parse(
-      JSON.parse(request.mock.calls[6][1].body).messages[1].content,
+      JSON.parse(request.mock.calls[10][1].body).messages[1].content,
     )
     expect(sent.question).toBe('What should the main measure be instead?')
     expect(sent.recent[0].answer).toBe('Training application rate')
@@ -626,7 +648,7 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     fireEvent.click(screen.getByText('Data brief'))
     fireEvent.click(screen.getByText('Refine in chat'))
     expect(box.value).toContain('prioritized data brief')
-    expect(request).toHaveBeenCalledTimes(7)
+    expect(request).toHaveBeenCalledTimes(11)
   }
 })
 
@@ -663,7 +685,7 @@ test.runIf(Boolean(signup))(
     fireEvent.click(screen.getByText('Sign up or sign in for AI'))
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.queryByTitle('Login (for AI access)')).toBeNull()
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
       'Review speed',
     )
@@ -672,8 +694,8 @@ test.runIf(Boolean(signup))(
 
 test('Enter continues, Ctrl+Enter replaces the selection with a newline and composition never submits', () => {
   render(<DashboardPlanner />)
-  if (screen.queryByText('Use guided questions without AI'))
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+  if (signup)
+    disableAI()
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Review or speed' } })
   box.setSelectionRange(6, 10)
@@ -864,7 +886,7 @@ test('a normal plain reply keeps the plan, cutoffs reject and diagnostics omit p
     await expect(send('length')).rejects.toThrow(/output limit/)
     expect(log).toHaveBeenCalledWith(
       '[Planner]',
-      { status: 200, finish: 'stop', tokens: 42 },
+      expect.objectContaining({ status: 200, finish: 'stop', tokens: 42 }),
       expect.stringContaining('Plan unchanged'),
     )
     expect(JSON.stringify(log.mock.calls)).not.toContain('PRIVATE_')
@@ -894,7 +916,7 @@ test('chat keeps the full diagram above secondary actions and separates review f
   ])
   expect(screen.getByText('Example · Revenue')).toBeTruthy()
   if (signup)
-    fireEvent.click(screen.getByText('Use guided questions without AI'))
+    disableAI()
   fireEvent.click(screen.getByText('New signups'))
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Keep my draft' } })

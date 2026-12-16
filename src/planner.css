@@ -255,6 +255,10 @@
   padding: 0.75rem;
   font-size: 0.9rem;
 }
+.fo-planner .planner-cards > details.first-check {
+  border-color: color-mix(in srgb, var(--lagoon-deep) 50%, var(--line));
+  background: color-mix(in srgb, var(--lagoon) 5%, var(--surface-strong));
+}
 .fo-planner .planner-takeaways > summary,
 .fo-planner .planner-cards summary {
   color: var(--sea-ink);
@@ -269,9 +273,8 @@
   margin-top: 0.8rem;
 }
 @media (width < 720px) {
-  .fo-planner .planner-preview > :first-child,
-  .fo-planner .planner-preview > :nth-child(2),
-  .fo-planner .planner-preview:not(:has(> :nth-child(3))) {
+  .fo-planner .planner-preview > :first-child strong,
+  .fo-planner .planner-preview > :nth-child(2) {
     display: none;
   }
   .fo-planner .planner-workspace {
@@ -285,4 +288,13 @@
   .fo-planner .planner-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.fo-planner textarea {
+  field-sizing: content;
+  min-height: calc(2lh + 1.5rem);
+  max-height: calc(6lh + 1.5rem);
+}
+.fo-planner .planner-cards {
+  align-items: start;
 }

@@ -119,7 +119,7 @@ function suggest(topic) {
 }
 
 const questions = {
-  topic: 'Tell us your main KPI/Metric you want to track?',
+  topic: 'What do you want to measure?',
   outcome: 'What observable result would tell you this is going well?',
   decision: 'What decision would this measure help you make?',
   risk: 'If the number improves, who could still be worse off?',

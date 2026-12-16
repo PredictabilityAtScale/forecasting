@@ -1,6 +1,12 @@
 // Kept identical in Golden Insights and Dashboard Planner. No measured data is used.
 import { imageButton } from './balance-image.mjs'
 
+export function discussionDraft({ kind, name, question }) {
+  if (kind !== 'trap') return (name + ' — ' + question).slice(0, 800)
+  const followUp = ' How can I test this?'
+  return (question || name).slice(0, 800 - followUp.length) + followUp
+}
+
 const patterns = [
   [
     'Together',
@@ -73,6 +79,13 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
       ...(p.takeaways || []).filter((t) => t.kind === kind).map((t) => t.name),
     ].filter(Boolean)
   const signature = (name) => name.toLowerCase().trim().replace(/\s+/g, ' ')
+  const labels = turns[0]?.labels
+  const source = (name) =>
+    labels
+      ? labels.some((item) => signature(item.name) === signature(name))
+        ? 'On dashboard'
+        : 'Suggested'
+      : ''
   const dimensions = {}
   for (const kind of ['measure', 'counter']) {
     const seen = new Set()
@@ -84,7 +97,9 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
     })
   }
   if (sketch) {
-    root.append(forceSketch(plan, dimensions, discuss, sketch === 'preview'))
+    root.append(
+      forceSketch(plan, dimensions, discuss, sketch === 'preview', source),
+    )
     return
   }
   const panel = node('div', '', 'metric-balance')
@@ -178,6 +193,11 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
     const picks = []
     function pick(name) {
       axis.name.textContent = name
+      if (labels)
+        axis.side.querySelector('.balance-label').textContent =
+          (kind === 'measure' ? 'Measure' : 'Countermeasure') +
+          ' · ' +
+          source(name)
       for (const button of picks)
         button.setAttribute('aria-pressed', String(button.textContent === name))
       update()
@@ -191,6 +211,7 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
       for (const name of list) {
         const button = node('button', name)
         button.type = 'button'
+        if (labels) button.dataset.source = source(name)
         button.onclick = () => pick(name)
         picks.push(button)
         container.append(button)
@@ -222,7 +243,7 @@ export function showBalance(root, plan, discuss, turns = [], sketch = false) {
   update()
 }
 // The labels and spokes are the plan's actual choices. Length encodes no score.
-function forceSketch(plan, dimensions, discuss, preview) {
+function forceSketch(plan, dimensions, discuss, preview, source) {
   const paper = node('div', '', 'force-paper')
   const heading = node('div', '', 'force-heading')
   heading.append(node('span', 'Balance'), ' competing forces')
@@ -254,8 +275,8 @@ function forceSketch(plan, dimensions, discuss, preview) {
   diagram.append(ropes, hub)
   const key = node('div', '', 'force-key')
   key.append(
-    node('span', 'Inner · Expected give', 'expected'),
-    node('span', 'Outer · Possible strain', 'beyond'),
+    node('span', 'Inner · Trade-off', 'expected'),
+    node('span', 'Outer · Risk', 'beyond'),
   )
   const question = node('div', '', 'force-question')
   question.setAttribute('aria-live', 'polite')
@@ -278,7 +299,10 @@ function forceSketch(plan, dimensions, discuss, preview) {
       (kind === 'measure'
         ? 'If we pull harder here, what might give elsewhere?'
         : 'What would we notice first if this started to slip?')
-    question.replaceChildren(node('small', name), node('strong', prompt))
+    question.replaceChildren(
+      node('small', [name, source(name)].filter(Boolean).join(' · ')),
+      node('strong', prompt),
+    )
     const check = takeaway
       ? [takeaway.why, takeaway.check].filter(Boolean).join(' ')
       : kind === 'measure'
@@ -311,18 +335,19 @@ function forceSketch(plan, dimensions, discuss, preview) {
           ' ' +
           x +
           ' ' +
-          y +
-          ' M' +
-          x +
-          ' ' +
-          y +
-          ' L50 50',
+          y,
       ).firstChild
       rope.setAttribute('vector-effect', 'non-scaling-stroke')
       ropes.append(rope)
       const button = node('button')
       button.append(node('span', name))
-      button.title = name
+      const origin = source(name)
+      button.title = [name, origin].filter(Boolean).join(' · ')
+      if (origin) button.setAttribute('aria-description', origin)
+      if (origin === 'Suggested') {
+        button.dataset.suggested = 'true'
+        rope.setAttribute('stroke-dasharray', '6 6')
+      }
       button.type = 'button'
       const figure = graphic(
         '0 0 36 48',
@@ -347,7 +372,24 @@ function forceSketch(plan, dimensions, discuss, preview) {
   if (!preview) {
     const header = node('div', '', 'force-header')
     header.append(heading, key, imageButton(paper))
-    paper.append(header, caption)
+    paper.append(
+      header,
+      caption,
+      node(
+        'div',
+        'The rings illustrate possible trade-offs. They don’t show measured thresholds.',
+        'force-rings',
+      ),
+    )
+  }
+  if (source(plan.measure)) {
+    const lines = node('div', '', 'force-lines')
+    lines.append(
+      node('span', 'On dashboard'),
+      node('span', 'Suggested', 'suggested'),
+      node('span', 'Selected', 'selected'),
+    )
+    paper.append(lines)
   }
   paper.append(legend, diagram)
   if (preview && Object.values(dimensions).some((items) => items.length > 3))
@@ -372,4 +414,22 @@ function forceSketch(plan, dimensions, discuss, preview) {
     paper.append(checks)
   }
   return paper
+}
+
+// Link diagram questions to their matching cards in the same order.
+export function linkTrapCards(root, list, cards) {
+  const reveal = (card) => {
+    list.open = card.open = true
+    const title = card.querySelector('summary')
+    title.focus({ preventScroll: true })
+    title.scrollIntoView({ block: 'center' })
+  }
+  root.querySelectorAll('.force-checks details').forEach((row, index) => {
+    if (!cards[index]) return
+    const link = node('button', 'View trap')
+    link.type = 'button'
+    link.onclick = () => reveal(cards[index])
+    row.append(link)
+  })
+  return reveal
 }
