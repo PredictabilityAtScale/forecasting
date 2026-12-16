@@ -50,6 +50,7 @@ const forecastingResourceLinks = [
 
 const metricLinks = [
   { label: 'Dashboard Planner', to: '/dashboard-planner' },
+  { label: 'Golden Coaching', to: '/golden-coaching' },
   { label: 'Team Dashboard', to: '/team-dashboard' },
   { label: 'Wrong Order-O-Meter', to: '/wrong-order' },
   { label: 'Voting Scorer', to: '/voting' },
@@ -347,10 +348,10 @@ export default function Header() {
         </div>
 
         {/* Mobile hamburger */}
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="flex shrink-0 items-center gap-2 md:hidden">
           <Link
             to="/courses"
-            className="mt-2 block rounded-lg px-3 py-2.5 text-sm font-semibold text-[var(--sea-ink-soft)] no-underline transition hover:bg-[var(--link-bg-hover)] hover:text-[var(--sea-ink)]"
+            className="hidden rounded-lg px-3 py-2.5 text-sm font-semibold text-[var(--sea-ink-soft)] no-underline transition hover:bg-[var(--link-bg-hover)] hover:text-[var(--sea-ink)] sm:block"
             onClick={closeMobileMenu}
           >
             Free Training

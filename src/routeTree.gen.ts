@@ -21,6 +21,7 @@ import { Route as MultiFeatureRouteImport } from './routes/multi-feature'
 import { Route as LatentDefectRouteImport } from './routes/latent-defect'
 import { Route as KanbanScrumSimRouteImport } from './routes/kanban-scrum-sim'
 import { Route as KanbanFlowLearningRouteImport } from './routes/kanban-flow-learning'
+import { Route as GoldenCoachingRouteImport } from './routes/golden-coaching'
 import { Route as DashboardPlannerRouteImport } from './routes/dashboard-planner'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as CapabilityMatrixRouteImport } from './routes/capability-matrix'
@@ -94,6 +95,11 @@ const KanbanFlowLearningRoute = KanbanFlowLearningRouteImport.update({
   path: '/kanban-flow-learning',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GoldenCoachingRoute = GoldenCoachingRouteImport.update({
+  id: '/golden-coaching',
+  path: '/golden-coaching',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DashboardPlannerRoute = DashboardPlannerRouteImport.update({
   id: '/dashboard-planner',
   path: '/dashboard-planner',
@@ -164,6 +170,7 @@ export interface FileRoutesByFullPath {
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
   '/dashboard-planner': typeof DashboardPlannerRoute
+  '/golden-coaching': typeof GoldenCoachingRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -190,6 +197,7 @@ export interface FileRoutesByTo {
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
   '/dashboard-planner': typeof DashboardPlannerRoute
+  '/golden-coaching': typeof GoldenCoachingRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -217,6 +225,7 @@ export interface FileRoutesById {
   '/capability-matrix': typeof CapabilityMatrixRoute
   '/contact': typeof ContactRoute
   '/dashboard-planner': typeof DashboardPlannerRoute
+  '/golden-coaching': typeof GoldenCoachingRoute
   '/kanban-flow-learning': typeof KanbanFlowLearningRoute
   '/kanban-scrum-sim': typeof KanbanScrumSimRoute
   '/latent-defect': typeof LatentDefectRoute
@@ -245,6 +254,7 @@ export interface FileRouteTypes {
     | '/capability-matrix'
     | '/contact'
     | '/dashboard-planner'
+    | '/golden-coaching'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -271,6 +281,7 @@ export interface FileRouteTypes {
     | '/capability-matrix'
     | '/contact'
     | '/dashboard-planner'
+    | '/golden-coaching'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -297,6 +308,7 @@ export interface FileRouteTypes {
     | '/capability-matrix'
     | '/contact'
     | '/dashboard-planner'
+    | '/golden-coaching'
     | '/kanban-flow-learning'
     | '/kanban-scrum-sim'
     | '/latent-defect'
@@ -324,6 +336,7 @@ export interface RootRouteChildren {
   CapabilityMatrixRoute: typeof CapabilityMatrixRoute
   ContactRoute: typeof ContactRoute
   DashboardPlannerRoute: typeof DashboardPlannerRoute
+  GoldenCoachingRoute: typeof GoldenCoachingRoute
   KanbanFlowLearningRoute: typeof KanbanFlowLearningRoute
   KanbanScrumSimRoute: typeof KanbanScrumSimRoute
   LatentDefectRoute: typeof LatentDefectRoute
@@ -425,6 +438,13 @@ declare module '@tanstack/react-router' {
       path: '/kanban-flow-learning'
       fullPath: '/kanban-flow-learning'
       preLoaderRoute: typeof KanbanFlowLearningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/golden-coaching': {
+      id: '/golden-coaching'
+      path: '/golden-coaching'
+      fullPath: '/golden-coaching'
+      preLoaderRoute: typeof GoldenCoachingRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dashboard-planner': {
@@ -544,6 +564,7 @@ const rootRouteChildren: RootRouteChildren = {
   CapabilityMatrixRoute: CapabilityMatrixRoute,
   ContactRoute: ContactRoute,
   DashboardPlannerRoute: DashboardPlannerRoute,
+  GoldenCoachingRoute: GoldenCoachingRoute,
   KanbanFlowLearningRoute: KanbanFlowLearningRoute,
   KanbanScrumSimRoute: KanbanScrumSimRoute,
   LatentDefectRoute: LatentDefectRoute,
