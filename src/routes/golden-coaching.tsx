@@ -144,19 +144,25 @@ function GoldenCoaching() {
             could change your decision.
           </p>
           <div className="my-6 flex flex-wrap items-center gap-5">
-            <Link
-              to="/dashboard-planner"
+            <a
+              href="#beta"
               className="rounded-full bg-[#ffcf81] px-5 py-3 font-extrabold text-[#163832]! hover:bg-white"
             >
-              Try Dashboard Planner →
+              Get the Chrome beta ↓
+            </a>
+            <Link
+              to="/dashboard-planner"
+              className="font-bold text-white! underline"
+            >
+              Try Planner online
             </Link>
             <a href="#support" className="font-bold text-white! underline">
               Get support
             </a>
           </div>
           <p className="text-sm leading-6 text-[#d4e4de]">
-            The Chrome extension is coming soon. Try Planner on the web today
-            without a Golden Analytics account.
+            The beta requires Developer mode in desktop Chrome. You can try
+            Planner online without installing anything.
           </p>
         </div>
         <figure>
@@ -177,6 +183,52 @@ function GoldenCoaching() {
             </a>
           </figcaption>
         </figure>
+      </section>
+      <section
+        id="beta"
+        className="island-shell mt-10 grid scroll-mt-28 gap-7 rounded-2xl p-6 sm:p-9 lg:grid-cols-[2fr_3fr]"
+      >
+        <div>
+          <p className="island-kicker">Desktop Chrome 123 or later</p>
+          <h2 className="display-title mt-3 text-3xl">Install the beta</h2>
+          <p className="my-4 leading-7">
+            This is a manual installation for testers. The beta is distributed
+            directly by Focused Objective, outside the Chrome Web Store.
+          </p>
+          <a
+            href="/downloads/golden-coaching-beta-0.1.1.zip"
+            download
+            className="inline-block rounded-full bg-[#163832] px-5 py-3 font-bold text-white! hover:underline"
+          >
+            Download beta 0.1.1 (ZIP)
+          </a>
+        </div>
+        <div>
+          <ol className="list-decimal space-y-2 pl-5 leading-7">
+            <li>Download and extract the ZIP into a folder you can keep.</li>
+            <li>
+              Enter <code>chrome://extensions</code> in Chrome’s address bar and
+              turn on <strong>Developer mode</strong>.
+            </li>
+            <li>
+              Choose <strong>Load unpacked</strong> and select the extracted
+              folder containing <code>manifest.json</code>.
+            </li>
+            <li>
+              Open Golden Coaching from the Extensions menu. Select Revenue in
+              Planner to try an example.
+            </li>
+          </ol>
+          <p className="mt-4 text-sm leading-6">
+            Updates are manual. Replace the files in the same folder and select
+            Reload on the extension card. Removing the extension can erase saved
+            reviews. See the{' '}
+            <a href="/golden-coaching-privacy.html" className="underline">
+              privacy policy
+            </a>{' '}
+            before sharing dashboard data.
+          </p>
+        </div>
       </section>
       <Examples />
       <section className="island-shell rounded-2xl p-6 sm:p-9">
