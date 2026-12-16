@@ -167,6 +167,10 @@ export function question(plan, field = nextField(plan)) {
   return questions[field]
 }
 
+export function metricStarter(topic) {
+  return starters.find((item) => titleKey(item.prompt) === titleKey(topic))
+}
+
 export function answerPlan(plan, field, answer) {
   const value = answer.trim()
   if (!value || !Object.hasOwn(questions, field))
@@ -174,7 +178,7 @@ export function answerPlan(plan, field, answer) {
   const next = { ...plan, [field]: value }
   if (field === 'topic') {
     Object.assign(next, suggest(value))
-    const example = starters.find((item) => item.prompt === value)
+    const example = metricStarter(value)
     if (example) {
       const {
         measure,

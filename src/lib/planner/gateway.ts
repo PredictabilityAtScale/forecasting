@@ -7,6 +7,28 @@ export const origin = 'https://usagetap.com'
 export const signup = /^[a-zA-Z0-9_-]{1,100}$/.test(id)
   ? origin + '/signup/embed/' + id
   : ''
+
+export function configureSignup(frame: HTMLIFrameElement) {
+  const target = frame.contentWindow
+  target?.postMessage(
+    {
+      type: 'usagetap.customerSignup.configure',
+      text: {
+        title: 'Register or sign-in for AI access',
+        description:
+          "Enter your name and email address, and we'll send you an authentication code. This gives you access to the AI features and includes a generous initial credit.",
+        verificationDescription:
+          "Check your email and enter the code within 15 minutes. Also check your spam folder; it's from noreply@usagetap.com.",
+      },
+    },
+    origin,
+  )
+  target?.postMessage(
+    { type: 'usagetap.customerSignup.requestGateway' },
+    origin,
+  )
+}
+
 type DirectLogin = { token: string; expires_at: string }
 type Remembered = { sessionId: string; expires_at: string }
 export type Login = DirectLogin | Remembered
@@ -170,6 +192,15 @@ export function plannerErrors(): string[] {
   return []
 }
 
+export function clearPlannerErrors() {
+  try {
+    sessionStorage.removeItem(errorKey)
+    return true
+  } catch {
+    return false
+  }
+}
+
 // Only allowlisted response metadata and fixed local validation messages.
 function recordError(details: Diagnostics, reason: string) {
   console.warn('[Planner]', details, reason)
@@ -195,7 +226,11 @@ function recordError(details: Diagnostics, reason: string) {
 
 // Assemble one complete turn before applying the existing schema and plan checks.
 // The gateway can send keepalives while the provider is generating the reply.
-async function readReply(response: Response, diagnostics: Diagnostics) {
+async function readReply(
+  response: Response,
+  diagnostics: Diagnostics,
+  onProgress?: (bytes: number) => void,
+) {
   function readChunk(output: {
     error?: unknown
     choices?: Array<{
@@ -227,21 +262,34 @@ async function readReply(response: Response, diagnostics: Diagnostics) {
     .pipeThrough(new TextDecoderStream())
     .pipeThrough(new EventSourceParserStream())
     .getReader()
+  // Count only UTF-8 reply content, excluding SSE framing, keepalives and usage.
+  const encoder = new TextEncoder()
+  let bytes = 0
   let text = ''
   try {
+    onProgress?.(0)
     for (;;) {
       const { value, done } = await reader.read()
       if (done)
         throw new PlannerReplyError('The AI reply ended before it finished.')
       if (value.data === '[DONE]') return text
-      text += readChunk(JSON.parse(value.data))
+      const content = readChunk(JSON.parse(value.data))
+      if (!content) continue
+      text += content
+      bytes += encoder.encode(content).byteLength
+      onProgress?.(bytes)
     }
   } finally {
     void reader.cancel().catch(() => {})
   }
 }
 
-export async function ask(login: Login, context: string, signal: AbortSignal) {
+export async function ask(
+  login: Login,
+  context: string,
+  signal: AbortSignal,
+  onProgress?: (bytes: number) => void,
+) {
   const started = Date.now()
   const diagnostics: Diagnostics = {}
   const renewalSignal = AbortSignal.any([signal, AbortSignal.timeout(15000)])
@@ -297,7 +345,7 @@ export async function ask(login: Login, context: string, signal: AbortSignal) {
       throw new PlannerReplyError(
         'AI coaching is unavailable. Your answer is still here.',
       )
-    const text = await readReply(response, diagnostics)
+    const text = await readReply(response, diagnostics, onProgress)
     replySignal.throwIfAborted()
     if (diagnostics.finish === 'length')
       throw new PlannerReplyError(

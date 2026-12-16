@@ -27,6 +27,7 @@ import {
   planMarkdown,
 } from './engine.mjs'
 import { starters } from './starters'
+import { chartPrompt, insightSeed, parseTitles } from './insights.mjs'
 import { getEntryBySlug } from '../../data/articles'
 import SimpleMarkdown from '../../components/SimpleMarkdown'
 
@@ -92,8 +93,7 @@ function disableAI() {
 
 test.each(starters)('starts $id with one click in guided mode', (item) => {
   render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText(item.prompt))
   expect(
     screen.getByRole<HTMLTextAreaElement>('textbox', { name: /What decision/ })
@@ -222,6 +222,77 @@ test.runIf(Boolean(signup))(
   },
 )
 
+test.runIf(Boolean(signup))(
+  'shows incoming bytes without exposing a partial plan and resets after cancellation',
+  async () => {
+    const expires_at = new Date(Date.now() + 60000).toISOString()
+    localStorage.setItem(
+      markerKey,
+      JSON.stringify({ sessionId: crypto.randomUUID(), expires_at }),
+    )
+    const session = vi.mocked(plannerSession)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      session
+        .mockResolvedValueOnce({ status: 503 }) // Optional credit check
+        .mockResolvedValueOnce({
+          status: 200,
+          access: { token: 'metered', expires_at },
+        })
+    }
+    let stream: ReadableStreamDefaultController<Uint8Array>
+    const request = vi.fn((_url: string, init: RequestInit) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller
+          init.signal?.addEventListener('abort', () =>
+            controller.error(init.signal?.reason),
+          )
+        },
+      })
+      return Promise.resolve(
+        new Response(body, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      )
+    })
+    vi.stubGlobal('fetch', request)
+    function send(content: string) {
+      const event = { choices: [{ delta: { content } }] }
+      stream.enqueue(
+        new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'),
+      )
+    }
+
+    render(<DashboardPlanner />)
+    fireEvent.click(screen.getByText('Weekly team throughput'))
+    fireEvent.click(screen.getByText('Send to AI'))
+    expect(screen.getByRole('button', { name: 'Thinking…' })).toBeTruthy()
+    await screen.findByRole('button', { name: 'Connected · Waiting…' })
+    send('{"reply":"')
+    const button = await screen.findByRole('button', {
+      name: 'Receiving reply…',
+    })
+    expect(button.textContent).toContain('10 B')
+    send('Partial')
+    await waitFor(() => expect(button.textContent).toContain('17 B'))
+    expect(screen.queryByText(/Partial/)).toBeNull()
+    fireEvent.click(screen.getByText('Cancel'))
+    await screen.findByText('Send to AI')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe(
+      'Weekly team throughput',
+    )
+    fireEvent.click(screen.getByText('Send to AI'))
+    await screen.findByRole('button', { name: 'Connected · Waiting…' })
+    send('{"reply":"')
+    await screen.findByText('10 B')
+    send('Compare weeks.","nextQuestion":"Which weeks?","plan":{}}')
+    stream!.enqueue(new TextEncoder().encode('data: [DONE]\n\n'))
+    await screen.findByText('Compare weeks.')
+    expect(screen.queryByText('10 B')).toBeNull()
+    expect(request).toHaveBeenCalledTimes(2)
+  },
+)
+
 test('drops an expired remembered sign-in', () => {
   localStorage.setItem(
     markerKey,
@@ -232,6 +303,127 @@ test('drops an expired remembered sign-in', () => {
   )
   expect(restoreLogin()).toBeNull()
   expect(localStorage.getItem(markerKey)).toBeNull()
+})
+
+test('title-only plans distinguish existing measures from suggestions and compare like periods', () => {
+  const labels = parseTitles(
+    'Quarterly sales trend\nKPI: Revenue\nChart: revenue\nContribution margin\n',
+  )
+  expect(labels).toHaveLength(3)
+  expect(labels[0]).toEqual({ name: 'Revenue', sources: ['KPI', 'Chart'] })
+  const seed = insightSeed(labels)
+  expect(seed.plan.counter).toBe('Contribution margin')
+  expect(seed.plan.cost).toContain('Chart on the dashboard')
+  const context = JSON.parse(plannerContext([seed], 'Why?', 'Compare sales'))
+  expect(context.recent).toEqual([])
+  expect(JSON.stringify(context)).not.toMatch(/sources|archivedTraps/)
+  const items = seed.plan.takeaways!
+  const trend = items.find((item) => item.name === 'Quarterly sales trend')!
+  expect(trend.check).toContain('unfinished period')
+  expect(chartPrompt('Revenue', trend, labels)).toContain('comparison view')
+  const extra = items.find((item) => item.kind === 'counter')!
+  expect(chartPrompt('Revenue', extra, labels)).toContain(
+    'proposed countermeasure',
+  )
+  expect(chartPrompt('Revenue', items[0], labels)).toContain('diagnostic chart')
+})
+
+async function startTitles(value: string) {
+  fireEvent.click(screen.getByText('Start from dashboard titles'))
+  fireEvent.change(await screen.findByLabelText('Chart and KPI titles'), {
+    target: { value },
+  })
+  fireEvent.click(screen.getByText('Show measures and traps'))
+}
+
+test('dashboard titles seed local traps, synchronize diagrams and preserve the draft on focus changes', async () => {
+  const request = vi.fn()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('fetch', request)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  render(<DashboardPlanner />)
+  await startTitles(
+    'Sales by Genre\nProfit by State\nQuarterly Sales Trend\nRenewal rate',
+  )
+  expect(screen.getByText('4 dashboard measures · View titles')).toBeTruthy()
+  expect(screen.getByText('Dashboard starting point')).toBeTruthy()
+  expect(screen.getByText('Download plan')).toBeTruthy()
+  expect(document.querySelector('.planner-lead h3')?.textContent).toContain(
+    'largest genre',
+  )
+  const full = document.querySelector('#planner-review')!
+  const preview = document.querySelector('.planner-preview')!
+  expect(full.querySelector('.force-lines')?.textContent).toContain(
+    'On dashboard',
+  )
+  const counter = full.querySelector('[data-suggested="true"]')!
+  expect(counter.textContent).toBe('Contribution margin')
+  fireEvent.click(counter)
+  expect(preview.querySelector('[aria-pressed="true"]')?.textContent).toBe(
+    'Contribution margin',
+  )
+  fireEvent.click(screen.getByLabelText('Preview Profit by State'))
+  expect(full.querySelector('.force-question small')?.textContent).toBe(
+    'Profit by State · On dashboard',
+  )
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox')
+  fireEvent.change(box, { target: { value: 'Private draft' } })
+  fireEvent.click(screen.getByLabelText('Copy prompt — Profit by State'))
+  await screen.findByText('Prompt copied.')
+  expect(writeText.mock.calls[0][0]).toContain('profit by genre')
+  expect(writeText.mock.calls[0][0]).not.toMatch(
+    /Private draft|Quarterly Sales Trend|Golden/,
+  )
+  fireEvent.change(screen.getByRole('combobox'), {
+    target: { value: 'Renewal rate' },
+  })
+  expect(box.value).toBe('Private draft')
+  expect(document.querySelector('.planner-lead')?.textContent).toContain(
+    'eligibility rule',
+  )
+  if (signup) {
+    fireEvent.click(screen.getByText('Explore traps and countermeasures'))
+    expect(box.value).toBe('Private draft')
+    fireEvent.change(box, { target: { value: '' } })
+    fireEvent.click(screen.getByText('Explore traps and countermeasures'))
+    expect(box.value).toMatch(/Which countermeasures/)
+  }
+  expect(request).not.toHaveBeenCalled()
+})
+
+test('dismissal stays with a plan across guided turns, undo and reload, preserving context but filtering export', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  const page = render(<DashboardPlanner />)
+  if (signup) disableAI()
+  await startTitles('Renewal rate\nAverage spend')
+  const name = 'A changing denominator'
+  fireEvent.click(screen.getByLabelText('Dismiss first trap — ' + name))
+  expect(screen.getByText('Archived traps (1)')).toBeTruthy()
+  expect(document.querySelector('.force-checks')).toBeNull()
+  fireEvent.change(screen.getByRole('textbox'), {
+    target: { value: 'Renew contracts' },
+  })
+  fireEvent.click(screen.getByText('Continue'))
+  expect(screen.queryByRole('combobox')).toBeNull()
+  const { active } = JSON.parse(
+    localStorage.getItem('focusedobjective.dashboard-planner.v1')!,
+  )
+  expect(plannerContext(active, 'What next?', 'Check')).toContain(name)
+  fireEvent.click(screen.getByText('View plan'))
+  fireEvent.click(screen.getByText('Copy plan'))
+  await screen.findByText('Plan copied.')
+  expect(writeText.mock.calls[0][0]).not.toContain(name)
+  fireEvent.click(screen.getByText('Back to chat'))
+  fireEvent.click(screen.getByText('Undo last answer'))
+  page.unmount()
+  render(<DashboardPlanner />)
+  expect(screen.getByRole('combobox')).toBeTruthy()
+  fireEvent.click(screen.getByText('Archived traps (1)'))
+  fireEvent.click(screen.getByLabelText('Restore — ' + name))
+  expect(screen.getByText('Trap · ' + name)).toBeTruthy()
+  expect(document.querySelector('.force-checks')).toBeTruthy()
+  expect(screen.queryByText('Archived traps (1)')).toBeNull()
 })
 
 test('only the hosted usage frame receives the separate embed session', async () => {
@@ -314,15 +506,13 @@ test('only the hosted usage frame receives the separate embed session', async ()
 
 test('save and start new keeps both conversations across switches and reloads', () => {
   const page = render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('Weekly team throughput'))
   fireEvent.click(screen.getByText('Save and start new'))
   page.unmount()
   const second = render(<DashboardPlanner />)
   expect(screen.getByText('Saved plans (1)')).toBeTruthy()
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('Sales win rate'))
   fireEvent.click(screen.getByText('Saved plans (1)'))
   fireEvent.click(
@@ -342,8 +532,7 @@ test('save and start new keeps both conversations across switches and reloads', 
 
 test('a failed save preserves the open plan', () => {
   render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('Weekly team throughput'))
   const write = vi
     .spyOn(Storage.prototype, 'setItem')
@@ -363,8 +552,7 @@ test('a failed save preserves the open plan', () => {
 
 test('switching domains preserves custom drafts and an article link preserves saved work', () => {
   const page = render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Our existing decision' } })
   fireEvent.click(screen.getByText(starters[0].prompt))
@@ -382,8 +570,7 @@ test('switching domains preserves custom drafts and an article link preserves sa
 
 test('a training decision produces a usable guided brief with missing feedback visible', () => {
   render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('Training application rate'))
   for (const answer of [
     'Revise the exercise',
@@ -407,8 +594,7 @@ test('guided planner works without a dashboard and restores the conversation', (
   const request = vi.fn()
   vi.stubGlobal('fetch', request)
   const page = render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('Seven-day PR merge rate'))
   expect(
     screen.getByRole('button', {
@@ -541,6 +727,19 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
     const post = vi.spyOn(frame.contentWindow!, 'postMessage')
     fireEvent.load(frame)
     expect(post).toHaveBeenCalledWith(
+      {
+        type: 'usagetap.customerSignup.configure',
+        text: {
+          title: 'Register or sign-in for AI access',
+          description:
+            "Enter your name and email address, and we'll send you an authentication code. This gives you access to the AI features and includes a generous initial credit.",
+          verificationDescription:
+            "Check your email and enter the code within 15 minutes. Also check your spam folder; it's from noreply@usagetap.com.",
+        },
+      },
+      origin,
+    )
+    expect(post).toHaveBeenCalledWith(
       { type: 'usagetap.customerSignup.requestGateway' },
       origin,
     )
@@ -551,7 +750,11 @@ test('accepts only the hosted frame and exchanges its login for a metered creden
           Response.json({ data: { ...login, token: 'fixture.embed.token' } }),
         )
         .mockResolvedValueOnce(
-          Response.json({ data: { balances: { allocationCreditUsd: 4, purchasedCreditUsd: 0 } } }),
+          Response.json({
+            data: {
+              balances: { allocationCreditUsd: 4, purchasedCreditUsd: 0 },
+            },
+          }),
         )
         .mockResolvedValueOnce(
           Response.json({ data: { ...login, token: 'metered' } }),
@@ -694,8 +897,7 @@ test.runIf(Boolean(signup))(
 
 test('Enter continues, Ctrl+Enter replaces the selection with a newline and composition never submits', () => {
   render(<DashboardPlanner />)
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Review or speed' } })
   box.setSelectionRange(6, 10)
@@ -915,8 +1117,7 @@ test('chat keeps the full diagram above secondary actions and separates review f
     'Active users',
   ])
   expect(screen.getByText('Example · Revenue')).toBeTruthy()
-  if (signup)
-    disableAI()
+  if (signup) disableAI()
   fireEvent.click(screen.getByText('New signups'))
   const box = screen.getByRole<HTMLTextAreaElement>('textbox')
   fireEvent.change(box, { target: { value: 'Keep my draft' } })

@@ -213,6 +213,51 @@
   align-items: start;
   gap: 1rem 1.5rem;
 }
+.fo-planner .planner-titles > summary {
+  padding-block: 0.55rem;
+  border-block: 1px solid var(--line);
+}
+.fo-planner .planner-titles label {
+  display: block;
+  font-weight: 650;
+  margin: 0.65rem 0 0.25rem;
+}
+.fo-planner .planner-titles select {
+  display: block;
+  width: 100%;
+  margin: 0.35rem 0 0.6rem;
+  padding: 0.55rem;
+  color: var(--sea-ink);
+  background: var(--surface-strong);
+  font-size: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.fo-planner .planner-titles option {
+  color: CanvasText;
+  background: Canvas;
+}
+.fo-planner .planner-titles ul {
+  list-style: disc;
+  margin: 0.5rem 0 0.5rem 1.25rem;
+  font-size: 0.9rem;
+}
+.fo-planner .planner-lead {
+  background: color-mix(in srgb, #bc8943 9%, var(--surface));
+  border-left: 3px solid #bc8943;
+  border-radius: 0 0.8rem 0.8rem 0;
+  padding: 0.2rem 1rem 0.8rem;
+}
+.fo-planner .planner-lead .planner-eyebrow {
+  margin: 0;
+}
+.fo-planner .planner-lead h3 {
+  line-height: 1.35;
+  font-size: 1.06rem;
+}
+.fo-planner .planner-archive button {
+  flex-shrink: 0;
+}
 @media (min-width: 720px) {
   .fo-planner .planner-workspace[data-split='true'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));

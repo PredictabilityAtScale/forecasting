@@ -56,14 +56,21 @@ test('assembles a single streamed plan across keepalives and usage events', asyn
     .mockResolvedValueOnce(Response.json({ data: login }))
     .mockResolvedValueOnce(
       stream(
-        chunk(reply.slice(0, 10)) +
+        chunk('') +
+          chunk(reply.slice(0, 10)) +
           ': keepalive\n\n' +
           chunk(reply.slice(10), 'stop') +
           event({ choices: [], usage: { completion_tokens: 37 } }) +
           'data: [DONE]\n\n',
       ),
     )
-  const turn = await ask(login, context, new AbortController().signal)
+  const progress = vi.fn()
+  const turn = await ask(login, context, new AbortController().signal, progress)
+  expect(progress.mock.calls).toEqual([
+    [0],
+    [10],
+    [new TextEncoder().encode(reply).length],
+  ])
   expect(turn).toMatchObject(JSON.parse(reply))
   const { headers, body } = request.mock.calls[1][1]
   expect(JSON.parse(body).stream).toBe(true)

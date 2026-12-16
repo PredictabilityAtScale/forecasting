@@ -22,8 +22,12 @@ export type Plan = {
   check?: string
   preparation?: string
 }
+export type DashboardLabel = { name: string; sources: string[] }
 export type Turn = {
   ai: boolean
+  seed?: boolean
+  labels?: DashboardLabel[]
+  archivedTraps?: string[]
   textOnly?: boolean
   replacements?: Array<{ from: string; to: string }>
   retired?: string[]
