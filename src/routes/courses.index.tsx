@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { COURSE_CATALOG, getCoursePriceLabel } from '#/data/course-catalog'
-import { WorkshopQuote } from '#/components/WorkshopQuote'
+import { COURSE_CATALOG } from '#/data/course-catalog'
+import { LiveWorkshopPricing } from '#/components/WorkshopQuote'
 import { flattenCourseLessons } from '#/data/course-types'
 import { SITE_URL } from '#/lib/site'
 
@@ -75,9 +75,11 @@ function CourseLibraryPage() {
                     className="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
                     loading="lazy"
                   />
-                  <span className="absolute left-4 top-4 rounded-full bg-[rgba(10,35,40,0.82)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white backdrop-blur-sm">
-                    {getCoursePriceLabel(course)}
-                  </span>
+                  {!course.liveWorkshop && (
+                    <span className="absolute left-4 top-4 rounded-full bg-[rgba(10,35,40,0.82)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white backdrop-blur-sm">
+                      $0
+                    </span>
+                  )}
                 </div>
                 <div className="flex flex-1 flex-col p-5">
                   <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--palm)]">
@@ -95,8 +97,8 @@ function CourseLibraryPage() {
                 </div>
               </Link>
               {course.liveWorkshop && (
-                <div className="mx-5 flex flex-col border-t border-[var(--line)] pb-5">
-                  <WorkshopQuote />
+                <div className="px-5 pb-5">
+                  <LiveWorkshopPricing />
                 </div>
               )}
             </article>

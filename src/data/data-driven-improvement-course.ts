@@ -11,6 +11,7 @@ export const DATA_DRIVEN_IMPROVEMENT_COURSE: CourseDefinition = {
   description:
     'Learn how to choose balanced measures, audit dashboards, and use evidence to improve team performance and outcomes.',
   image: '/images/lDj2J2QSqmc4VM8cze9w_six.png',
+  liveWorkshop: true,
   chapters: [
     {
       title: 'Welcome to the Course',

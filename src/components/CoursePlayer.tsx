@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
-import { getCoursePriceLabel } from '#/data/course-catalog'
-import { WorkshopQuote } from '#/components/WorkshopQuote'
+import { LiveWorkshopPricing } from '#/components/WorkshopQuote'
 import type {
   CourseDefinition,
   CourseLesson,
@@ -104,9 +103,11 @@ function CoursePlayerContent({
               >
                 Free course library
               </Link>
-              <span className="text-sm font-semibold text-[var(--sea-ink)]">
-                {getCoursePriceLabel(course)}
-              </span>
+              {!course.liveWorkshop && (
+                <span className="text-sm font-semibold text-[var(--sea-ink)]">
+                  $0
+                </span>
+              )}
               <span className="text-sm font-semibold text-[var(--sea-ink-soft)]">
                 {lessons.length} lessons · {course.chapters.length} topics
               </span>
@@ -117,7 +118,11 @@ function CoursePlayerContent({
             <p className="mb-0 mt-4 max-w-3xl text-base leading-relaxed text-[var(--sea-ink-soft)] sm:text-lg">
               {course.description}
             </p>
-            {course.liveWorkshop && <WorkshopQuote />}
+            {course.liveWorkshop && (
+              <div className="mt-4 max-w-sm">
+                <LiveWorkshopPricing />
+              </div>
+            )}
           </div>
           <div className="relative min-h-56 overflow-hidden border-t border-[var(--line)] lg:border-l lg:border-t-0">
             <img

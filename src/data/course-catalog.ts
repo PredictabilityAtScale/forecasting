@@ -7,10 +7,6 @@ import { COURSE_VIDEO_MAPPINGS } from './course-video-mappings'
 import { flattenCourseLessons } from './course-types'
 import type { CourseDefinition } from './course-types'
 
-export function getCoursePriceLabel(course: CourseDefinition) {
-  return course.liveWorkshop ? '$0 online' : '$0'
-}
-
 const youtubeIdsByLessonArchiveId = new Map(
   COURSE_VIDEO_MAPPINGS.map(({ lessonArchiveId, youtubeId }) => [
     lessonArchiveId,

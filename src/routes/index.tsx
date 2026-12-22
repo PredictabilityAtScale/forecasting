@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import NewsletterSignup from '#/components/NewsletterSignup'
-import { COURSE_CATALOG, getCoursePriceLabel } from '#/data/course-catalog'
-import { WorkshopQuote } from '#/components/WorkshopQuote'
+import { COURSE_CATALOG } from '#/data/course-catalog'
+import { LiveWorkshopPricing, WorkshopQuote } from '#/components/WorkshopQuote'
 
 const PRODUCT_HIGHLIGHTS = [
   {
@@ -99,14 +99,16 @@ function App() {
                     <p className="m-0 flex-1 text-sm leading-relaxed text-[var(--sea-ink-soft)]">
                       {course.description}
                     </p>
-                    <p className="mt-4 text-3xl font-semibold text-[var(--sea-ink)]">
-                      {getCoursePriceLabel(course)}
-                    </p>
+                    {!course.liveWorkshop && (
+                      <p className="mt-4 text-3xl font-semibold text-[var(--sea-ink)]">
+                        $0
+                      </p>
+                    )}
                   </div>
                 </Link>
                 {course.liveWorkshop && (
-                  <div className="mx-5 flex flex-col border-t border-[var(--line)] pb-5">
-                    <WorkshopQuote />
+                  <div className="px-5 pb-5">
+                    <LiveWorkshopPricing />
                   </div>
                 )}
               </article>
