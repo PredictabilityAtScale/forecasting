@@ -8,7 +8,7 @@ export const MONTE_CARLO_SPREADSHEETS_COURSE: CourseDefinition = {
   shortTitle: 'Monte Carlo Spreadsheets',
   description:
     'Learn how to use the free forecasting spreadsheets for single backlogs, multiple features, risk, changing delivery pace, and historical data.',
-  image: '/images/lDj2J2QSqmc4VM8cze9w_six.png',
+  image: '/images/vyrZfbZSaqpLjLCwN85b_course%20image.png',
   chapters: [
     {
       title: 'Welcome and Introduction',

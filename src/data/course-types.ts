@@ -69,6 +69,7 @@ export type CourseDefinition = {
   shortTitle: string
   description: string
   image: string
+  liveWorkshop?: boolean
   chapters: CourseChapter[]
 }
 

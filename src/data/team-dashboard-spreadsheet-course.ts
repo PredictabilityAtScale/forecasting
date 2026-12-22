@@ -10,7 +10,8 @@ export const TEAM_DASHBOARD_SPREADSHEET_COURSE: CourseDefinition = {
   shortTitle: 'Team Dashboard Spreadsheet',
   description:
     'Use the free Team Dashboard spreadsheet to visualize flow, balance performance measures, and support better coaching conversations.',
-  image: '/images/vyrZfbZSaqpLjLCwN85b_course%20image.png',
+  image: '/images/FtjU4y5eRke8yzY5nxCD_course%20image.jpg',
+  liveWorkshop: true,
   chapters: [
     {
       title: 'Welcome and Introduction',

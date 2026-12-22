@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { COURSE_CATALOG, COURSE_PRICE_LABEL } from '#/data/course-catalog'
+import { COURSE_CATALOG, getCoursePriceLabel } from '#/data/course-catalog'
+import { WorkshopQuote } from '#/components/WorkshopQuote'
 import { flattenCourseLessons } from '#/data/course-types'
 import { SITE_URL } from '#/lib/site'
 
@@ -58,38 +59,47 @@ function CourseLibraryPage() {
           const lessonCount = flattenCourseLessons(course).length
 
           return (
-            <Link
+            <article
               key={course.slug}
-              to="/courses/$courseSlug"
-              params={{ courseSlug: course.slug }}
-              className="feature-card group flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] no-underline transition hover:-translate-y-0.5"
+              className="feature-card flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition hover:-translate-y-0.5"
             >
-              <div className="relative overflow-hidden">
-                <img
-                  src={course.image}
-                  alt={`${course.shortTitle} course cover`}
-                  className="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
-                  loading="lazy"
-                />
-                <span className="absolute left-4 top-4 rounded-full bg-[rgba(10,35,40,0.82)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white backdrop-blur-sm">
-                  {COURSE_PRICE_LABEL}
-                </span>
-              </div>
-              <div className="flex flex-1 flex-col p-5">
-                <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--palm)]">
-                  {lessonCount} lessons · {course.chapters.length} topics
-                </p>
-                <h2 className="m-0 text-2xl font-semibold text-[var(--sea-ink)] group-hover:text-[var(--lagoon-deep)]">
-                  {course.title}
-                </h2>
-                <p className="mb-0 mt-3 flex-1 text-sm leading-relaxed text-[var(--sea-ink-soft)]">
-                  {course.description}
-                </p>
-                <span className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-[var(--lagoon-deep)]">
-                  Start course →
-                </span>
-              </div>
-            </Link>
+              <Link
+                to="/courses/$courseSlug"
+                params={{ courseSlug: course.slug }}
+                className="group flex flex-1 flex-col no-underline"
+              >
+                <div className="relative overflow-hidden">
+                  <img
+                    src={course.image}
+                    alt={`${course.shortTitle} course cover`}
+                    className="h-48 w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                    loading="lazy"
+                  />
+                  <span className="absolute left-4 top-4 rounded-full bg-[rgba(10,35,40,0.82)] px-3 py-1 text-xs font-bold uppercase tracking-wider text-white backdrop-blur-sm">
+                    {getCoursePriceLabel(course)}
+                  </span>
+                </div>
+                <div className="flex flex-1 flex-col p-5">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-[var(--palm)]">
+                    {lessonCount} lessons · {course.chapters.length} topics
+                  </p>
+                  <h2 className="m-0 text-2xl font-semibold text-[var(--sea-ink)] group-hover:text-[var(--lagoon-deep)]">
+                    {course.title}
+                  </h2>
+                  <p className="mb-0 mt-3 flex-1 text-sm leading-relaxed text-[var(--sea-ink-soft)]">
+                    {course.description}
+                  </p>
+                  <span className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-[var(--lagoon-deep)]">
+                    Start course →
+                  </span>
+                </div>
+              </Link>
+              {course.liveWorkshop && (
+                <div className="mx-5 flex flex-col border-t border-[var(--line)] pb-5">
+                  <WorkshopQuote />
+                </div>
+              )}
+            </article>
           )
         })}
       </section>

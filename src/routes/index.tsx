@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import NewsletterSignup from '#/components/NewsletterSignup'
-import { COURSE_CATALOG, COURSE_PRICE_LABEL } from '#/data/course-catalog'
+import { COURSE_CATALOG, getCoursePriceLabel } from '#/data/course-catalog'
+import { WorkshopQuote } from '#/components/WorkshopQuote'
 
 const PRODUCT_HIGHLIGHTS = [
   {
@@ -72,43 +73,43 @@ function App() {
                   to spot vanity metrics, pair each KPI with a measure that
                   reveals what’s at risk, and decide when to act.
                 </p>
-                <p className="mt-4 text-sm leading-relaxed text-[var(--sea-ink)]">
-                  <strong>Live on Zoom or onsite.</strong> Pricing depends on
-                  format and group size.
-                </p>
-                <Link
-                  to="/book"
-                  className="mt-3 self-start rounded-full border border-[rgba(50,143,151,0.3)] bg-[rgba(79,184,178,0.14)] px-5 py-2 text-sm font-semibold text-[var(--lagoon-deep)] no-underline hover:bg-[rgba(79,184,178,0.24)]"
-                >
-                  Contact Troy for a quote
-                </Link>
+                <WorkshopQuote />
               </div>
             </article>
             {COURSE_CATALOG.map((course) => (
-              <Link
+              <article
                 key={course.slug}
-                to="/courses/$courseSlug"
-                params={{ courseSlug: course.slug }}
-                className="feature-card group flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] no-underline transition hover:-translate-y-0.5"
+                className="feature-card flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] transition hover:-translate-y-0.5"
               >
-                <img
-                  src={course.image}
-                  alt={course.title}
-                  className="h-40 w-full object-cover"
-                  loading="lazy"
-                />
-                <div className="flex flex-1 flex-col p-5">
-                  <h2 className="mb-2 text-2xl font-semibold text-[var(--sea-ink)] group-hover:text-[var(--lagoon-deep)]">
-                    {course.title}
-                  </h2>
-                  <p className="m-0 flex-1 text-sm leading-relaxed text-[var(--sea-ink-soft)]">
-                    {course.description}
-                  </p>
-                  <p className="mt-4 text-3xl font-semibold text-[var(--sea-ink)]">
-                    {COURSE_PRICE_LABEL}
-                  </p>
-                </div>
-              </Link>
+                <Link
+                  to="/courses/$courseSlug"
+                  params={{ courseSlug: course.slug }}
+                  className="group flex flex-1 flex-col no-underline"
+                >
+                  <img
+                    src={course.image}
+                    alt={course.title}
+                    className="h-40 w-full object-cover"
+                    loading="lazy"
+                  />
+                  <div className="flex flex-1 flex-col p-5">
+                    <h2 className="mb-2 text-2xl font-semibold text-[var(--sea-ink)] group-hover:text-[var(--lagoon-deep)]">
+                      {course.title}
+                    </h2>
+                    <p className="m-0 flex-1 text-sm leading-relaxed text-[var(--sea-ink-soft)]">
+                      {course.description}
+                    </p>
+                    <p className="mt-4 text-3xl font-semibold text-[var(--sea-ink)]">
+                      {getCoursePriceLabel(course)}
+                    </p>
+                  </div>
+                </Link>
+                {course.liveWorkshop && (
+                  <div className="mx-5 flex flex-col border-t border-[var(--line)] pb-5">
+                    <WorkshopQuote />
+                  </div>
+                )}
+              </article>
             ))}
           </div>
 
@@ -467,10 +468,19 @@ function App() {
             description="Turn a decision into measures, countermeasures and a practical data brief. Find the traps before you build a dashboard."
             href="/dashboard-planner"
             delay={510}
-            icon={<svg className="h-7 w-7 text-[var(--lagoon)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z" />
-            </svg>}
+            icon={
+              <svg
+                className="h-7 w-7 text-[var(--lagoon)]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z" />
+              </svg>
+            }
           />
           <ToolCard
             title="Team Dashboard"

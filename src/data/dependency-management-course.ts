@@ -11,6 +11,7 @@ export const DEPENDENCY_MANAGEMENT_COURSE: CourseDefinition = {
   description:
     'A practical workshop for finding the dependencies that matter, solving their root causes, and improving the policies that create them.',
   image: '/images/71RnNqTuQByHazE9WxXl_gotdependencies_fo.png',
+  liveWorkshop: true,
   chapters: [
     {
       title: 'Introduction',
