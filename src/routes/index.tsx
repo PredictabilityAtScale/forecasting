@@ -42,11 +42,48 @@ function App() {
               Workshops
             </h1>
             <p className="mx-auto max-w-3xl text-base text-[var(--sea-ink-soft)] sm:text-lg">
-              Self-paced online courses on flow, forecasting, and metrics
+              Live workshops and self-paced courses on flow, forecasting, and
+              metrics
             </p>
           </div>
 
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            <article className="feature-card col-span-full grid overflow-hidden rounded-2xl border border-[var(--line)] lg:grid-cols-[2fr_3fr]">
+              <div className="relative bg-[#173831]">
+                <img
+                  src="/images/golden-coaching/planner.png"
+                  alt="Dashboard Planner pairs monthly net revenue with contribution margin."
+                  className="w-full lg:absolute lg:inset-0 lg:h-full lg:object-contain"
+                />
+              </div>
+              <div className="flex flex-col p-5 sm:p-7">
+                <h2 className="mb-2 text-2xl font-semibold text-[var(--sea-ink)]">
+                  Designing Balanced KPIs and Dashboards that Work
+                </h2>
+                <p className="m-0 leading-relaxed text-[var(--sea-ink-soft)]">
+                  Revenue is up, but margins are shrinking. Would your dashboard
+                  show both? Teams and leaders use the{' '}
+                  <Link
+                    to="/dashboard-planner"
+                    className="font-semibold text-[var(--lagoon-deep)] underline underline-offset-2"
+                  >
+                    Dashboard Planner
+                  </Link>{' '}
+                  to spot vanity metrics, pair each KPI with a measure that
+                  reveals what’s at risk, and decide when to act.
+                </p>
+                <p className="mt-4 text-sm leading-relaxed text-[var(--sea-ink)]">
+                  <strong>Live on Zoom or onsite.</strong> Pricing depends on
+                  format and group size.
+                </p>
+                <Link
+                  to="/book"
+                  className="mt-3 self-start rounded-full border border-[rgba(50,143,151,0.3)] bg-[rgba(79,184,178,0.14)] px-5 py-2 text-sm font-semibold text-[var(--lagoon-deep)] no-underline hover:bg-[rgba(79,184,178,0.24)]"
+                >
+                  Contact Troy for a quote
+                </Link>
+              </div>
+            </article>
             {COURSE_CATALOG.map((course) => (
               <Link
                 key={course.slug}
