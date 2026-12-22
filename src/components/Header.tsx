@@ -80,7 +80,7 @@ const metricResourceLinks = [
   },
   {
     label: 'More Spreadsheet Tools',
-    href: 'https://bit.ly/SimResources',
+    href: 'https://github.com/FocusedObjective/FocusedObjective.Resources',
   },
 ]
 
