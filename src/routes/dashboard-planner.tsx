@@ -167,9 +167,10 @@ export function DashboardPlanner() {
   const [requested, setRequested] = useState(false)
   const [ai, setAi] = useState(Boolean(signup))
   const [login, setLogin] = useState<Login | null>(null)
-  const checkCredit = useMemo(() => createCreditNotice(), [login])
+  const checkCredit = useMemo(() => createCreditNotice('AI usage'), [login])
   const remember = useRef<HTMLInputElement>(null)
   const [loginRequest, setLoginRequest] = useState(false)
+  const [signupLoaded, setSignupLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [replyBytes, setReplyBytes] = useState<number | null>(null)
   const replyStatus =
@@ -621,6 +622,7 @@ export function DashboardPlanner() {
         ).catch(() => false)
         if (controller.signal.aborted) return
         if (available) {
+          setSignupLoaded(false)
           setLoginRequest(true)
         } else
           setError(
@@ -984,13 +986,26 @@ export function DashboardPlanner() {
               >
                 Cancel sign-in
               </button>
-              <iframe
-                ref={frame}
-                title="Login (for AI access)"
-                className="mt-4 h-[26rem] w-full rounded-xl"
-                src={signup}
-                onLoad={(event) => configureSignup(event.currentTarget)}
-              />
+              <div className="relative mt-4 h-[26rem]">
+                {!signupLoaded && (
+                  <p
+                    role="status"
+                    className="pointer-events-none absolute inset-0 grid place-items-center rounded-xl border border-(--line) bg-(--foam) text-sm"
+                  >
+                    Loading sign-in…
+                  </p>
+                )}
+                <iframe
+                  ref={frame}
+                  title="Login (for AI access)"
+                  className="block h-full w-full rounded-xl"
+                  src={signup}
+                  onLoad={(event) => {
+                    setSignupLoaded(true)
+                    configureSignup(event.currentTarget)
+                  }}
+                />
+              </div>
             </div>
           )}
           {!last && !loginRequest && (

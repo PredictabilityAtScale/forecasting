@@ -8,6 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { PlannerUsage } from './PlannerUsage'
+import { createCreditNotice } from './credit-notice.mjs'
 import { plannerSession } from './remember'
 import { DashboardPlanner } from '../../routes/dashboard-planner'
 import {
@@ -49,6 +50,26 @@ afterEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   vi.unstubAllGlobals()
+})
+
+test('credit notice uses total credit and warns once per low balance', async () => {
+  const alert = vi.fn()
+  vi.stubGlobal('alert', alert)
+  const notice = createCreditNotice('AI usage')
+  async function check(balances: Record<string, number>) {
+    vi.stubGlobal('fetch', async () => Response.json({ data: { balances } }))
+    await notice(async () => 'token', new AbortController().signal)
+  }
+  await check({ allocationCreditUsd: 0, purchasedCreditUsd: 4 })
+  await check({ allocationCreditUsd: 0.3, purchasedCreditUsd: 0.3 })
+  expect(alert).not.toHaveBeenCalled()
+  await check({ remainingCreditUsd: 0.5 })
+  await check({ remainingCreditUsd: 0.2 })
+  expect(alert).toHaveBeenCalledTimes(1)
+  expect(alert).toHaveBeenCalledWith(expect.stringContaining('total AI credit'))
+  await check({ remainingCreditUsd: 2 })
+  await check({ allocationCreditUsd: 0, purchasedCreditUsd: 0.1 })
+  expect(alert).toHaveBeenCalledTimes(2)
 })
 
 test('article links stay valid and every starter opens with a matching brief and trap', () => {
@@ -138,6 +159,9 @@ test.runIf(Boolean(signup))(
     const frame = await screen.findByTitle<HTMLIFrameElement>(
       'Login (for AI access)',
     )
+    expect(screen.getByText('Loading sign-in…')).toBeTruthy()
+    fireEvent.load(frame)
+    expect(screen.queryByText('Loading sign-in…')).toBeNull()
     fireEvent(
       window,
       new MessageEvent('message', {
@@ -480,13 +504,14 @@ test('only the hosted usage frame receives the separate embed session', async ()
     new MessageEvent('message', {
       source,
       origin,
-      data: { type: 'usagetap:widget-size', height: 320 },
+      data: { type: 'usagetap:widget-size', height: 387 },
     }),
   )
   expect(Number(frame.height)).toBeGreaterThanOrEqual(320)
   fireEvent.click(screen.getByRole('button', { name: 'Refresh usage' }))
   const next = screen.getByTitle<HTMLIFrameElement>('UsageTap AI usage')
   expect(next).not.toBe(frame)
+  expect(screen.getByText('Loading AI usage…').style.height).toBe('387px')
   fireEvent(
     window,
     new MessageEvent('message', {

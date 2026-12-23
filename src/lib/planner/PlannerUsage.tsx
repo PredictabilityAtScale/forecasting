@@ -5,6 +5,7 @@ import { origin, usageToken } from './gateway'
 import type { Login } from './gateway'
 
 export function PlannerUsage({ login }: { login: Login }) {
+  const [lastHeight, setLastHeight] = useState(320)
   const [attempt, setAttempt] = useState(0)
   const refresh = () => setAttempt((value) => value + 1)
   return (
@@ -35,7 +36,13 @@ export function PlannerUsage({ login }: { login: Login }) {
               <X size={20} />
             </Dialog.Close>
           </div>
-          <UsageWidget key={attempt} login={login} refresh={refresh} />
+          <UsageWidget
+            key={attempt}
+            login={login}
+            refresh={refresh}
+            lastHeight={lastHeight}
+            onHeight={setLastHeight}
+          />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -66,7 +73,11 @@ function widgetUrl() {
 function UsageWidget({
   login,
   refresh,
+  lastHeight,
+  onHeight,
 }: {
+  lastHeight: number
+  onHeight: (height: number) => void
   login: Login
   refresh: () => void
 }) {
@@ -111,7 +122,9 @@ function UsageWidget({
         event.data.height > 0
       ) {
         window.clearTimeout(timeout)
-        setHeight(Math.min(Math.ceil(event.data.height), 8000))
+        const measured = Math.min(Math.ceil(event.data.height), 8000)
+        onHeight(measured)
+        setHeight(measured)
       }
     }
     window.addEventListener('message', receive)
@@ -121,7 +134,7 @@ function UsageWidget({
       window.clearTimeout(timeout)
       window.removeEventListener('message', receive)
     }
-  }, [login])
+  }, [login, onHeight])
 
   return (
     <div className="overflow-y-auto rounded-xl">
@@ -132,7 +145,15 @@ function UsageWidget({
         </>
       ) : (
         <>
-          {!height && <p role="status">Loading AI usage…</p>}
+          {!height && (
+            <p
+              role="status"
+              className="grid place-items-center rounded-xl border border-(--line) text-sm"
+              style={{ height: lastHeight }}
+            >
+              Loading AI usage…
+            </p>
+          )}
           <iframe
             ref={frame}
             title="UsageTap AI usage"
